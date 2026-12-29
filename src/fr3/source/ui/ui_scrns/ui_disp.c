@@ -1,5 +1,5 @@
-/* \fr3\source\ui\ui_scrns\ui_disp.c: the display options screen (UI\DISP.UI): speedometer, track map, resolution, window, frame
-   rate, antialiasing and texture filtering, switched with the arrows. UI\DISP.UI has no rows for the last five, so they are made here, from the track map's; the two
+/* \fr3\source\ui\ui_scrns\ui_disp.c: the display options screen (UI\DISP.UI): speedometer, track map, mirror, resolution, window, frame
+   rate, antialiasing, texture filtering and the effects, switched with the arrows. UI\DISP.UI has only rows for the first two, so the others are made here, from the track map's; the two
    console rows after it stay hidden. Names are FR2's; its static functions carry a display_options_ prefix here (match.py keys names
    across files). */
 
@@ -21,22 +21,40 @@
 #include <language.h>
 #include <appset.h>
 #include <dirdraw.h>
+#include <dispset.h>
 
-#define NUM_DISPLAY_OPTIONS 10
 #define DISPLAY_OPTION_SPEEDO 1
 #define DISPLAY_OPTION_TRACK_MAP 2
 #define DISPLAY_OPTION_SCREEN 3
 #define DISPLAY_OPTION_POSITION_SCREEN 4
-#define DISPLAY_OPTION_RESOLUTION 5
-#define DISPLAY_OPTION_WINDOW 6
-#define DISPLAY_OPTION_FRAME_RATE 7
-#define DISPLAY_OPTION_ANTIALIASING 8
-#define DISPLAY_OPTION_FILTERING 9
+#define DISPLAY_OPTION_MIRROR 5		/* the first row made here */
+#define DISPLAY_OPTION_RESOLUTION 6
+#define DISPLAY_OPTION_WINDOW 7
+#define DISPLAY_OPTION_FRAME_RATE 8
+#define DISPLAY_OPTION_ANTIALIASING 9
+#define DISPLAY_OPTION_FILTERING 10
+#define DISPLAY_OPTION_SHADOWS 11		/* the effects, in the order of the bits GRAPHICS_OPTION_... */
+#define DISPLAY_OPTION_REFLECTIONS 12
+#define DISPLAY_OPTION_DEPTH_OF_FIELD 13
+#define DISPLAY_OPTION_HEAT_HAZE 14
+#define DISPLAY_OPTION_BLOOM 15
+#define DISPLAY_OPTION_ROAD_DETAIL 16
+#define DISPLAY_OPTION_LEAVES 17
+#ifdef _WIN64
+#define NUM_DISPLAY_OPTIONS 18
+#else
+#define NUM_DISPLAY_OPTIONS 16		/* the 32-bit version can't draw the last two */
+#endif
+#define NUMBER_OF_EFFECTS (NUM_DISPLAY_OPTIONS - DISPLAY_OPTION_SHADOWS)
+#define FIRST_ROW_Y 0.141667f
+#define ROWS_HEIGHT (12 * NEW_ROW_SPACING)		/* outside a race, first to last: the more rows, the closer they are */
 #define NEW_ROW_Y 0.254167f
 #define NEW_ROW_SPACING 0.05625f
 #define NUMBER_OF_FRAME_RATE_LIMITS 6
 #define NUMBER_OF_FILTERING_SETTINGS 5		/* off, 2x, 4x, 8x, 16x */
-#define ADDED_ROWS_HEIGHT (2 * NEW_ROW_SPACING)		/* that the back button had no room for */
+#define ADDED_ROWS_HEIGHT (8 * NEW_ROW_SPACING - ROWS_RAISED)		/* that the back button had no room for */
+#define ROWS_Y 0.075f
+#define ROWS_RAISED 0.05f		/* outside a race, so that the back button stays on the screen */
 
 void display_options_screen_notify_function(UI_OBJECT *obj, int arg);
 void display_options_button_highlighted_function(UI_OBJECT *obj, int arg);
@@ -45,8 +63,12 @@ void display_options_select_function(UI_OBJECT *obj, int arg);
 void display_options_save_data_and_exit(UI_OBJECT *obj, int arg);
 void display_options_set_background(void);
 
-wchar_t *display_option_names[NUM_DISPLAY_OPTIONS] = {L"Invalid", L"SPEEDO", L"TRACKMAP", L"SCREEN", L"POSSCREEN", L"RESOLUTION",
-	L"WINDOW", L"FRAMERATE", L"ANTIALIAS", L"FILTERING"};
+wchar_t *display_option_names[NUM_DISPLAY_OPTIONS] = {L"Invalid", L"SPEEDO", L"TRACKMAP", L"SCREEN", L"POSSCREEN", L"MIRROR", L"RESOLUTION",
+	L"WINDOW", L"FRAMERATE", L"ANTIALIAS", L"FILTERING", L"SHADOWS", L"REFLECTIONS", L"DEPTHOFFIELD", L"HEATHAZE", L"BLOOM",
+#ifdef _WIN64
+	L"ROADDETAIL", L"LEAVES"
+#endif
+	};
 UI_OBJECT *display_options_right_arrow = 0;
 UI_OBJECT *display_options_left_arrow = 0;
 UI_OBJECT *display_options_menu_bar = 0;
@@ -64,7 +86,7 @@ static void create_display_option_object(wchar_t *source_id, int button_index, w
 {
 	UI_OBJECT *source = get_ui_object(display_options_screen, source_id);
 	UI_OBJECT *obj = copy_ui_object(source);
-	int row = button_index - DISPLAY_OPTION_RESOLUTION;
+	int row = button_index - DISPLAY_OPTION_MIRROR;
 	wchar_t id[32];
 
 	safe_swprintf(id, 32, L"%s%s", display_option_names[button_index], suffix);
@@ -86,7 +108,6 @@ void initialise_ui_display_options_screens(void)
 {
 	int button_index;
 	wchar_t buffer[32];
-	UI_OBJECT *moving_window;
 
 	display_options_screen = get_screen_ui_object(L"UI\\DISP.UI");
 	fn_set_ui_object_notify_on[display_options_screen->type](display_options_screen, 3);
@@ -96,7 +117,7 @@ void initialise_ui_display_options_screens(void)
 	display_options_menu_bar = get_ui_object(display_options_screen, L"MENUBAR");
 	display_options_menu_bar_icons = get_ui_object(display_options_screen, L"MENUBAR_ICONS");
 
-	for (button_index = DISPLAY_OPTION_RESOLUTION; button_index < NUM_DISPLAY_OPTIONS; button_index++)
+	for (button_index = DISPLAY_OPTION_MIRROR; button_index < NUM_DISPLAY_OPTIONS; button_index++)
 	{
 		create_display_option_object(L"TRACKMAP", button_index, L"");
 		create_display_option_object(L"TRACKMAPNUMBER", button_index, L"NUMBER");
@@ -129,14 +150,17 @@ void initialise_ui_display_options_screens(void)
 		}
 	}
 
-	connect_display_options(DISPLAY_OPTION_TRACK_MAP, DISPLAY_OPTION_RESOLUTION);
+	connect_display_options(DISPLAY_OPTION_TRACK_MAP, DISPLAY_OPTION_MIRROR);
+	connect_display_options(DISPLAY_OPTION_MIRROR, DISPLAY_OPTION_RESOLUTION);
 	connect_display_options(DISPLAY_OPTION_RESOLUTION, DISPLAY_OPTION_WINDOW);
 	connect_display_options(DISPLAY_OPTION_WINDOW, DISPLAY_OPTION_FRAME_RATE);
 	connect_display_options(DISPLAY_OPTION_FRAME_RATE, DISPLAY_OPTION_ANTIALIASING);
 	connect_display_options(DISPLAY_OPTION_ANTIALIASING, DISPLAY_OPTION_FILTERING);
-	connect_display_options(DISPLAY_OPTION_FILTERING, DISPLAY_OPTION_SPEEDO);
-	moving_window = get_ui_object(display_options_screen, L"MOVINGWINDOW");
-	fn_set_ui_object_virtual_y[moving_window->type](moving_window, 0.075f);
+
+	for (button_index = DISPLAY_OPTION_SHADOWS; button_index < NUM_DISPLAY_OPTIONS; button_index++)
+		connect_display_options(button_index - 1, button_index);
+
+	connect_display_options(NUM_DISPLAY_OPTIONS - 1, DISPLAY_OPTION_SPEEDO);
 }
 
 // FUNCTION: 0x4b1bd0
@@ -145,6 +169,20 @@ void display_options_screen_notify_function(UI_OBJECT *obj, int arg)
 	if (fn_get_ui_object_drawable[obj->type](obj))
 	{
 		int i;
+		UI_OBJECT *moving_window = get_ui_object(display_options_screen, L"MOVINGWINDOW");
+
+		fn_set_ui_object_virtual_y[moving_window->type](moving_window, get_player_race_running() ? ROWS_Y : ROWS_Y - ROWS_RAISED);
+
+		for (i = 1; i < NUM_DISPLAY_OPTIONS; i++)
+		{
+			int row = i < DISPLAY_OPTION_SCREEN ? i - 1 : i - 3;		/* without the two console rows */
+			float y = FIRST_ROW_Y + row * (get_player_race_running() ? NEW_ROW_SPACING : ROWS_HEIGHT / (NUM_DISPLAY_OPTIONS - 4));
+
+			if (i == DISPLAY_OPTION_SCREEN || i == DISPLAY_OPTION_POSITION_SCREEN)
+				continue;
+			fn_set_ui_object_virtual_y[display_options_button[i]->type](display_options_button[i], y);
+			fn_set_ui_object_virtual_y[display_options_button_value[i]->type](display_options_button_value[i], y);
+		}
 
 		display_options_width = application_settings.width;
 		display_options_height = application_settings.height;
@@ -166,6 +204,9 @@ void display_options_screen_notify_function(UI_OBJECT *obj, int arg)
 				display_options_data_value[DISPLAY_OPTION_FILTERING] = i;
 		}
 
+		for (i = DISPLAY_OPTION_SHADOWS; i < NUM_DISPLAY_OPTIONS; i++)
+			display_options_data_value[i] = graphics_options >> (i - DISPLAY_OPTION_SHADOWS) & 1;
+
 		/* not in a race: the HUD keeps the size of the screen */
 		for (i = DISPLAY_OPTION_RESOLUTION; i < NUM_DISPLAY_OPTIONS; i++)
 		{
@@ -175,6 +216,7 @@ void display_options_screen_notify_function(UI_OBJECT *obj, int arg)
 
 		display_options_data_value[DISPLAY_OPTION_SPEEDO] = get_driver_profile_speed_units();
 		display_options_data_value[DISPLAY_OPTION_TRACK_MAP] = get_driver_profile_track_map_enabled();
+		display_options_data_value[DISPLAY_OPTION_MIRROR] = get_driver_profile_mirror_enabled();
 		display_options_data_value[DISPLAY_OPTION_SCREEN] = get_driver_profile_screen_mode();
 		if (get_player_race_running())
 		{
@@ -269,6 +311,14 @@ void display_options_button_highlighted_function(UI_OBJECT *obj, int arg)
 					play_application_2d_sound_effect(8);
 					break;
 				case DISPLAY_OPTION_TRACK_MAP:
+				case DISPLAY_OPTION_MIRROR:
+				case DISPLAY_OPTION_SHADOWS:
+				case DISPLAY_OPTION_REFLECTIONS:
+				case DISPLAY_OPTION_DEPTH_OF_FIELD:
+				case DISPLAY_OPTION_HEAT_HAZE:
+				case DISPLAY_OPTION_BLOOM:
+				case DISPLAY_OPTION_ROAD_DETAIL:
+				case DISPLAY_OPTION_LEAVES:
 					if (display_options_data_value[button_id] < 0)
 						display_options_data_value[button_id] = 1;
 					else if (display_options_data_value[button_id] > 1)
@@ -362,6 +412,8 @@ void display_options_screen_update(void)
 	wchar_t text[32];
 	LANGUAGE *language = &languages[get_language_index(get_current_language())];
 
+	fn_set_ui_object_text[display_options_button[DISPLAY_OPTION_MIRROR]->type](display_options_button[DISPLAY_OPTION_MIRROR],
+		get_text(0x667));
 	fn_set_ui_object_text[display_options_button[DISPLAY_OPTION_RESOLUTION]->type](display_options_button[DISPLAY_OPTION_RESOLUTION],
 		get_text(0x445));
 	fn_set_ui_object_text[display_options_button[DISPLAY_OPTION_WINDOW]->type](display_options_button[DISPLAY_OPTION_WINDOW],
@@ -372,6 +424,10 @@ void display_options_screen_update(void)
 		language->antialiasing_text);
 	fn_set_ui_object_text[display_options_button[DISPLAY_OPTION_FILTERING]->type](display_options_button[DISPLAY_OPTION_FILTERING],
 		language->filtering_text);
+
+	for (button_id = DISPLAY_OPTION_SHADOWS; button_id < NUM_DISPLAY_OPTIONS; button_id++)
+		fn_set_ui_object_text[display_options_button[button_id]->type](display_options_button[button_id],
+			language->effect_texts[button_id - DISPLAY_OPTION_SHADOWS]);
 
 	for (button_id = 1; button_id < NUM_DISPLAY_OPTIONS; button_id++)
 	{
@@ -386,12 +442,23 @@ void display_options_screen_update(void)
 					text);
 				break;
 			case DISPLAY_OPTION_TRACK_MAP:
+			case DISPLAY_OPTION_MIRROR:
+			case DISPLAY_OPTION_SHADOWS:
+			case DISPLAY_OPTION_REFLECTIONS:
+			case DISPLAY_OPTION_DEPTH_OF_FIELD:
+			case DISPLAY_OPTION_HEAT_HAZE:
+			case DISPLAY_OPTION_BLOOM:
 				if (display_options_data_value[button_id] == 0)
 					safe_swprintf(text, 32, L"%s", get_text(0x2b8));
 				else
 					safe_swprintf(text, 32, L"%s", get_text(0x2ba));
 				fn_set_ui_object_text[display_options_button_value[button_id]->type](display_options_button_value[button_id],
 					text);
+				break;
+			case DISPLAY_OPTION_ROAD_DETAIL:
+			case DISPLAY_OPTION_LEAVES:
+				fn_set_ui_object_text[display_options_button_value[button_id]->type](display_options_button_value[button_id],
+					language->detail_texts[display_options_data_value[button_id]]);
 				break;
 			case DISPLAY_OPTION_SCREEN:
 				switch (display_options_data_value[button_id])
@@ -489,18 +556,27 @@ void display_options_save_data_and_exit(UI_OBJECT *obj, int arg)
 {
 	UI_DATA_OUTPUT_STRUCT *data_output_ptr = get_ui_data_output_ptr();
 
-	add_ui_data_item_int(data_output_ptr, 0x3f, display_options_data_value[DISPLAY_OPTION_SCREEN]);
 	add_ui_data_item_int(data_output_ptr, 0x42, display_options_data_value[DISPLAY_OPTION_SPEEDO]);
 	add_ui_data_item_int(data_output_ptr, 0x43, display_options_data_value[DISPLAY_OPTION_TRACK_MAP]);
+	add_ui_data_item_int(data_output_ptr, 0x23, display_options_data_value[DISPLAY_OPTION_MIRROR]);
+
 	if (!get_player_race_running())
 	{
+		int effects = graphics_options >> NUMBER_OF_EFFECTS << NUMBER_OF_EFFECTS;		/* the rest has no rows */
+		int i;
+
+		for (i = DISPLAY_OPTION_SHADOWS; i < NUM_DISPLAY_OPTIONS; i++)
+			effects |= display_options_data_value[i] << (i - DISPLAY_OPTION_SHADOWS);
+
 		add_ui_data_item_int(data_output_ptr, 0x100, display_options_width);
 		add_ui_data_item_int(data_output_ptr, 0x101, display_options_height);
 		add_ui_data_item_int(data_output_ptr, 0x102, display_options_data_value[DISPLAY_OPTION_WINDOW]);
 		add_ui_data_item_int(data_output_ptr, 0x103, frame_rate_limits[display_options_data_value[DISPLAY_OPTION_FRAME_RATE]]);
 		add_ui_data_item_int(data_output_ptr, 0x104, display_options_data_value[DISPLAY_OPTION_ANTIALIASING]);
 		add_ui_data_item_int(data_output_ptr, 0x105, 1 << display_options_data_value[DISPLAY_OPTION_FILTERING]);
+		add_ui_data_item_int(data_output_ptr, 0x106, effects);		/* in one: there is only room for 10 items */
 	}
+	
 	set_game_flow_ui_module_state(2);
 }
 
@@ -521,7 +597,7 @@ void display_options_set_background(void)
 		fn_set_ui_object_drawable[title->type](title, 0);
 		fn_set_ui_object_drawable[dark_strip->type](dark_strip, 1);
 
-		for (i = 1; i <= DISPLAY_OPTION_POSITION_SCREEN; i++)
+		for (i = 1; i <= DISPLAY_OPTION_MIRROR; i++)
 		{
 			fn_set_ui_object_font_colour[display_options_button[i]->type](display_options_button[i],
 				ui_grey_button_text_colour.r, ui_grey_button_text_colour.g, ui_grey_button_text_colour.b,
@@ -531,8 +607,8 @@ void display_options_set_background(void)
 				ui_highlighted_text_colour.a);
 		}
 
-		fn_set_ui_object_virtual_y[back_icon->type](back_icon, 0.364518f);
-		fn_set_ui_object_virtual_y[back_text->type](back_text, 0.34585f);
+		fn_set_ui_object_virtual_y[back_icon->type](back_icon, 0.364518f + NEW_ROW_SPACING);
+		fn_set_ui_object_virtual_y[back_text->type](back_text, 0.34585f + NEW_ROW_SPACING);
 		fn_set_ui_object_font_colour[back_text->type](back_text, 0xcc, 0xcc, 0xcc, 0xff);
 	}
 	else

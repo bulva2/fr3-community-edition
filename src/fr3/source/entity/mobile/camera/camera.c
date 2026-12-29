@@ -19,6 +19,8 @@
 #include <mounting.h>
 #include <hud.h>
 #include <3dconstr.h>
+#include <3dobjid.h>
+#include <screen.h>
 #include <dt_sub.h>
 #include <vecmath.h>
 
@@ -31,6 +33,20 @@
 #define VECTOR_ADD(v, a) (v).x += (a).x; (v).y += (a).y; (v).z += (a).z; (v).w += (a).w
 #define VECTOR_SCALE(v, s) (v).x *= (s); (v).y *= (s); (v).z *= (s); (v).w *= (s)
 #define VECTOR_SUBTRACT(v, a, b) (v).x = (a).x - (b).x; (v).y = (a).y - (b).y; (v).z = (a).z - (b).z; (v).w = (a).w - (b).w
+
+/* the mirror as in CAMERAS.DAT, whose mirror camera the game doesn't load: top and height in parts of the screen's height, the
+   shape from 0.37 x 0.1 of a 4:3 screen, the offset from the middle of a car of the generic one's size */
+#define MIRROR_TOP 0.075f
+#define MIRROR_HEIGHT 0.1f
+#define MIRROR_ASPECT (0.37f * 4.0f / (0.1f * 3.0f))
+#define MIRROR_FIELD_OF_VIEW 45.0f		/* 70 there: the cars were too small to see */
+#define MIRROR_UP 1.4f
+#define MIRROR_FORWARD -0.8f
+
+/* from director_camera_group_type_names */
+#define CAMERA_GROUP_BONNET 1
+#define CAMERA_GROUP_CHASE_HIGH 2
+#define CAMERA_GROUP_CHASE_LOW 3
 
 #define DIRECTOR(camera) fn_get_entity_parent[(camera)->type][LIST_TYPE_DIRECTOR_CAMERA]((camera), LIST_TYPE_DIRECTOR_CAMERA)
 #define CHILD(en, list) fn_get_entity_first_child[(en)->type][list]((en), list)
@@ -79,6 +95,7 @@ VECTOR get_camera_subjects_focus_position(ENTITY *camera_en);
 VECTOR get_camera_look_ahead_offset(ENTITY *camera_en);
 void get_camera_subjects_edges(ENTITY *camera_en, VECTOR *left, VECTOR *right);
 void set_camera_render_target_view_angle(ENTITY *camera_en);
+void set_camera_mirror_render_target(ENTITY *camera_en);
 
 // FUNCTION: 0x4d4d10
 int get_camera_entity_group(ENTITY *en)
@@ -587,7 +604,50 @@ void set_camera_render_target(ENTITY *camera_en)
 	active = ((DIRECTOR_ENTITY *)director_en->data)->active;
 	set_application_render_target_aspect(player_index, 0, viewport.width, viewport.height);
 	set_application_render_target_drawable(player_index, 0, active);
-	set_application_render_target_drawable(player_index, 1, 0);
+	set_camera_mirror_render_target(camera_en);
+}
+
+/* The rear-view mirror at the top of the screen: from the player's car backwards, while the player drives with the HUD on. */
+void set_camera_mirror_render_target(ENTITY *camera_en)
+{
+	ENTITY *director_en = DIRECTOR(camera_en);
+	ENTITY *subject_en = SUBJECT(director_en);
+	int player_index = ((DIRECTOR_ENTITY *)director_en->data)->player_index;
+	int group = ((CAMERA_ENTITY *)camera_en->data)->group;
+	int driving = group == CAMERA_GROUP_BONNET || group == CAMERA_GROUP_CHASE_HIGH || group == CAMERA_GROUP_CHASE_LOW;
+	float half_width = MIRROR_HEIGHT * MIRROR_ASPECT / get_screen_aspect() * 0.5f;
+	CAR_ENTITY *car;
+	VIEWPOINT vp;
+	VECTOR centre;
+	OBJECT_3D_BOUNDS *box;
+	OBJECT_3D_BOUNDS *generic_box;
+	float up;
+	float forward;
+
+	set_application_render_target_drawable(player_index, RENDER_TARGET_MIRROR, 0);
+	if (!driving || !subject_en || subject_en->type != ENTITY_TYPE_CAR || !((DIRECTOR_ENTITY *)director_en->data)->active)
+		return;
+	if (!get_show_hud_flag() || !get_driver_profile_mirror_enabled() || get_application_main_render_target_count() > 1)
+		return;
+	car = subject_en->data;
+	box = get_object_3d_collision_bounds(car->object_id);
+	generic_box = get_object_3d_collision_bounds(get_object_3d_id_from_name(get_misc_3d_database_id(), "GENERIC_CAR"));
+	up = MIRROR_UP * (box->ymax - box->ymin) / (generic_box->ymax - generic_box->ymin);
+	forward = MIRROR_FORWARD * (box->zmax - box->zmin) / (generic_box->zmax - generic_box->zmin);
+	centre = get_director_subject_position(subject_en);
+	copy_matrix(&vp, &car->viewpoint);
+	vp.position.x = centre.x + vp.yv.x * up + vp.zv.x * forward;
+	vp.position.y = centre.y + vp.yv.y * up + vp.zv.y * forward;
+	vp.position.z = centre.z + vp.yv.z * up + vp.zv.z * forward;
+	VECTOR_SCALE(vp.xv, -1.0f);
+	VECTOR_SCALE(vp.zv, -1.0f);
+	set_application_render_target_camera_entity(player_index, RENDER_TARGET_MIRROR, camera_en);
+	set_application_render_target_viewpoint(player_index, RENDER_TARGET_MIRROR, &vp);
+	set_application_render_target_view_angle(player_index, RENDER_TARGET_MIRROR, RAD(MIRROR_FIELD_OF_VIEW), VIEW_ANGLE_MODE_WIDTH);
+	set_application_render_target_aspect(player_index, RENDER_TARGET_MIRROR, MIRROR_ASPECT, 1.0f);
+	set_application_render_target_draw_area(player_index, RENDER_TARGET_MIRROR, 0.5f - half_width, MIRROR_TOP, 0.5f + half_width,
+		MIRROR_TOP + MIRROR_HEIGHT);
+	set_application_render_target_drawable(player_index, RENDER_TARGET_MIRROR, 1);
 }
 
 // FUNCTION: 0x4d5fa0

@@ -48,13 +48,13 @@ void initialise_application_sector_scan_table(void)
 				application_sector_scan_table[num_players][visual_range][render_target] = 0;
 
 	application_sector_scan_table[0][0][RENDER_TARGET_MAIN] = 6;
-	application_sector_scan_table[0][0][RENDER_TARGET_MIRROR] = 2;
+	application_sector_scan_table[0][0][RENDER_TARGET_MIRROR] = 6;		/* 2, 3 and 3 in the original: the road ended in the air */
 	application_sector_scan_table[0][0][RENDER_TARGET_ENVMAP] = 2;
 	application_sector_scan_table[0][1][RENDER_TARGET_MAIN] = 9;
-	application_sector_scan_table[0][1][RENDER_TARGET_MIRROR] = 3;
+	application_sector_scan_table[0][1][RENDER_TARGET_MIRROR] = 9;
 	application_sector_scan_table[0][1][RENDER_TARGET_ENVMAP] = 3;
 	application_sector_scan_table[0][2][RENDER_TARGET_MAIN] = 12;
-	application_sector_scan_table[0][2][RENDER_TARGET_MIRROR] = 3;
+	application_sector_scan_table[0][2][RENDER_TARGET_MIRROR] = 12;
 	application_sector_scan_table[0][2][RENDER_TARGET_ENVMAP] = 4;
 	application_sector_scan_table[1][0][RENDER_TARGET_MAIN] = 3;
 	application_sector_scan_table[1][0][RENDER_TARGET_MIRROR] = 2;

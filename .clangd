@@ -1,0 +1,13 @@
+# For the clangd extension of VS Code: the flags the editor checks the sources with. The builds don't use this file.
+# As the 32-bit version, whose pointers have the size the sources expect.
+If:
+  PathMatch: src/.*
+  PathExclude: src/(x64|linux)/.*
+CompileFlags:
+  Add: [-xc, --target=i686-pc-windows-msvc, -std=gnu89, -fms-extensions, -funsigned-char, -fno-builtin, -IF:/fr3-community-edition/src/include,
+    -D_CRT_SECURE_NO_WARNINGS, -D_CRT_NONSTDC_NO_WARNINGS, -Wno-unknown-pragmas, -ferror-limit=0,
+    -Wimplicit-function-declaration, -Wno-error=int-conversion, -Wno-error=incompatible-function-pointer-types]
+Diagnostics:
+  Suppress: [hex_escape_no_digits, delimited_escape_missing_brace]        # the paths in #line
+  UnusedIncludes: None
+  MissingIncludes: None

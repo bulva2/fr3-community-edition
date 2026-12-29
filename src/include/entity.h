@@ -205,7 +205,7 @@ extern void initialise_entity_update_default_functions(void);
 extern void initialise_entity_heap(int num_entities);
 extern void reinitialise_entity_heap(void);
 extern void deinitialise_entity_heap(void);
-extern ENTITY *get_free_entity(void);
+extern ENTITY *get_free_entity();		/* no (void): the types' own files pass their type, which it ignores */
 extern void set_free_entity(ENTITY *en);
 extern void notify_entity(int message_type, ENTITY *receiver, ENTITY *sender, ...);
 extern void overload_message_response(int entity_type, int message_type, MESSAGE_RESPONSE_FUNCTION fn);
@@ -214,7 +214,6 @@ extern void deinitialise_entity_type_names(void);
 
 /* shared by the types' own files */
 extern ENTITY *get_session_entity(void);
-extern ENTITY *get_free_entity(int type);
 extern ENTITY *get_gameplay_entity(void);
 extern ENTITY *get_track_entity(void);
 extern ENTITY *get_world_entity(void);

@@ -13,6 +13,10 @@ extern void *x64_out(void *pointer);
 extern long x64_done(long result);
 
 extern void x64_install_crash_handler(void);
+extern void x64_draw_ambient_occlusion(float x_scale, float y_scale, float a, float b);		/* x64/vulkan.c */
+extern void x64_draw_road_detail(float x_scale, float y_scale, float a, float b, const float *camera);
+extern void x64_set_leaves(int lit, float x_scale, float y_scale, const float *sun);
+extern void x64_name_texture(void *texture, const char *name);
 
 /* The films: x64/film.c and linux/film.c. The volume is in hundredths of a decibel. */
 extern int film_open(const char *filename, int sound, int *width, int *height);

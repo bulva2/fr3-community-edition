@@ -88,6 +88,42 @@ bool run_stage(int i, vec4 t)
 	return true;
 }
 
+// Trees and bushes are flat pictures. The leaves get a finer pattern where the picture is blurred, light from above that the leaves over them
+// keep out, and the sun shines through when it is behind them.
+const float LEAF_TEXELS = 40.0;			// of the picture, for the 512 of the pattern
+const float DETAIL = 1.4, RAGGED = 2.5, THROUGH = 1.2;
+
+float brightness(vec2 at, float level)
+{
+	vec4 colour = textureLod(flat_textures[0], at, level);
+
+	return dot(colour.rgb, vec3(0.3, 0.6, 0.1));
+}
+
+vec4 leaves(vec4 colour)
+{
+	vec2 at = in_texture[0].xy, size = vec2(textureSize(flat_textures[0], 0));
+	vec2 x = dFdx(at) * size, y = dFdy(at) * size;		// in texels
+	float detail = textureGrad(flat_textures[7], at * size / LEAF_TEXELS, x / LEAF_TEXELS, y / LEAF_TEXELS).r - 0.5;
+	vec2 up = -y / max(length(y), 1e-6) / size;			// a texel upwards on the screen
+	float tall = log2(size.y);
+
+	// how much is above, close and further away
+	float cover = 0.5 * textureLod(flat_textures[0], at + up * size.y * 0.05, tall - 4.0).a + 0.5 * textureLod(flat_textures[0], at + up * size.y * 0.16, tall - 3.0).a;
+	float shade = mix(1.3, 0.68, smoothstep(0.35, 1.0, cover));
+
+	// bunches of leaves stand out
+	float here = brightness(at, 1.5), above = brightness(at + up * 5.0, 2.5);
+	shade *= clamp(1.0 + 0.5 * (here - above) / (here + above + 0.05), 0.7, 1.25);
+
+	vec3 ray = normalize(vec3(((gl_FragCoord.xy - st.viewport.xy) / st.viewport.zw * 2.0 - 1.0) * vec2(1.0, -1.0) / st.scales.xy, 1.0));
+	float through = pow(max(dot(ray, st.sun.xyz), 0.0), 5.0) * (1.1 - smoothstep(0.35, 1.0, cover)) * THROUGH;
+
+	colour.rgb *= (shade + through * vec3(1.1, 1.1, 0.6)) * (1.0 + detail * DETAIL);
+	colour.a += detail * RAGGED * 4.0 * colour.a * (1.0 - colour.a);		// only at the edges
+	return clamp(colour, 0.0, 1.0);
+}
+
 void main()
 {
 	current = vertex_colour(0);
@@ -100,5 +136,7 @@ void main()
 
 	if (HAS(FLAG_SPECULAR))
 		current.rgb += vertex_colour(1).rgb;
+	if (HAS(FLAG_LEAVES))
+		current = leaves(current);
 	finish(current);
 }
