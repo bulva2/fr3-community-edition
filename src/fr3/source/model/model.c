@@ -3449,7 +3449,8 @@ void update_force_feedback_force(CAR_MODEL *car_model)
 		int controller = car->controller;
 		float result;
 
-		if (CAR_DATA(car_model)->control_type == CONTROL_TYPE_PLAYER && get_driver_profile_controller_type(controller) == 3)
+		if (CAR_DATA(car_model)->control_type == CONTROL_TYPE_PLAYER && get_driver_profile_controller_type(controller) == 3
+			&& get_driver_profile_force_feedback_enabled(controller))
 		{
 			if (car_model->feedback_force < -1.0f)
 				result = -1.0f;

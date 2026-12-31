@@ -152,6 +152,13 @@ void initialise_joysticks(void)
 				set_error_location(__FILE__, __LINE__, 0);
 				error_printf("Failed to enumerate device objects");
 			}
+			for (j = 0; j < 6; j++)
+			{
+				int min_val = joysticks[i].range[j].minimum;
+				int max_val = joysticks[i].range[j].maximum;
+
+				set_joystick_calibration(i, j, min_val, max_val, (min_val + max_val) / 2);
+			}
 			if (joysticks[i].force_feedback)
 			{
 				create_force_effect(&joysticks[i]);
@@ -266,12 +273,11 @@ void update_joysticks(void)
 			value = 1.0f - value;
 			notify_joystick_event(i, JOYSTICK_Z_AXIS, EVENT_TYPE_ALWAYS, value);
 		}
-		/* (sic) the X rotation sends the Z rotation's value when it changes */
 		if (state.lRx != joysticks[i].state.lRx)
 		{
 			minimum = joysticks[i].range[3].minimum;
 			maximum = joysticks[i].range[3].maximum;
-			value = (state.lRz - minimum) / (maximum - minimum);
+			value = (state.lRx - minimum) / (maximum - minimum);
 			reset_input_system_idle_time();
 			notify_joystick_event(i, JOYSTICK_X_ROTATION_AXIS, EVENT_TYPE_ALWAYS, value);
 		}
@@ -444,6 +450,14 @@ BOOL __stdcall get_axis_range(const DIDEVICEOBJECTINSTANCE *object, void *ref)
 		case 20:
 			axis = 5;
 			break;
+		case 24:
+			axis = 6;
+			break;
+		case 28:
+			axis = 7;
+			break;
+		default:
+			return DIENUM_CONTINUE;
 	}
 
 	range.diph.dwSize = sizeof(DIPROPRANGE);
@@ -810,10 +824,5 @@ void set_joystick_calibration(int i, int axis, int minimum, int maximum, int cen
 	property.lCenter = (minimum + maximum) / 2;
 	property.lMax = maximum;
 	result = joysticks[i].device->lpVtbl->SetProperty(joysticks[i].device, DIPROP_CALIBRATION, &property.diph);
-	if (result < 0 && result != DIERR_OBJECTNOTFOUND)
-	{
-#line 1576 "\modules5\input\pc\joystick.c"
-		set_error_location(__FILE__, __LINE__, 0);
-		error_printf("Failed to set device properties (0x%lx)", result);
-	}
+	(void)result;
 }

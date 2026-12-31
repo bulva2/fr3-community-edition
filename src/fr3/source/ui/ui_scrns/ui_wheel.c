@@ -187,7 +187,6 @@ void wheel_screen_notify_function(UI_OBJECT *obj, int arg)
 		if (get_force_feedback_by_guid(get_driver_profile_device_guid(wheel_player)))
 		{
 			value = get_ui_object(wheel_screen, L"FFENABLED_VALUE");
-			wheel_button_value[WHEEL_BUTTON_FFENABLED] = 0;
 			fn_set_ui_object_disabled[wheel_button[WHEEL_BUTTON_FFENABLED]->type](wheel_button[WHEEL_BUTTON_FFENABLED], 0);
 			fn_set_ui_object_font_colour[wheel_button[WHEEL_BUTTON_FFENABLED]->type](wheel_button[WHEEL_BUTTON_FFENABLED],
 				ui_text_colour.r, ui_text_colour.g, ui_text_colour.b, ui_text_colour.a);

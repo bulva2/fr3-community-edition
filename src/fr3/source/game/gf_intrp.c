@@ -1165,6 +1165,7 @@ static void interpret_ui_driver_profile_name_data(UI_DATA_OUTPUT_STRUCT *ui_data
 				string = get_ui_data_item_string(ui_data_item);
 				profile_index = get_current_driver_profile_index();
 				set_driver_profile_to_default_values(profile_index);
+				assign_driver_profile_joysticks();
 				char_to_wchar(name, (unsigned char *)string);
 				set_driver_profile_name(profile_index, name);
 				break;

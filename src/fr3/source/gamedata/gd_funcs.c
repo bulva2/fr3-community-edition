@@ -20,6 +20,7 @@
 #include <snd_init.h>
 #include <game.h>
 #include <joystick.h>
+#include <joynames.h>
 #include <netgame.h>
 #include <controls.h>
 #include <gf_funcs.h>
@@ -237,15 +238,29 @@ void set_driver_profile_to_default_values(int profile_index)
 		driver_profiles[profile_index].model_pressure_sensitive_button_enabled[i] = 1;
 		driver_profiles[profile_index].controller_vibration[i] = 1;
 		driver_profiles[profile_index].force_feedback_enabled[i] = 1;
-		driver_profiles[profile_index].force_feedback_strength[i] = 0.666666f;
+		driver_profiles[profile_index].force_feedback_strength[i] = 1.0f;
 		driver_profiles[profile_index].combine_pedal_axis[i] = 1;
-		driver_profiles[profile_index].steering_wheel_deadzone[i] = 0.2f;
-		driver_profiles[profile_index].steering_wheel_linearity[i] = 0.8f;
-		driver_profiles[profile_index].joystick_deadzone[i] = 0.66666f;
-		driver_profiles[profile_index].joystick_linearity[i] = 0.5f;
+		driver_profiles[profile_index].steering_wheel_deadzone[i] = 0.0f;
+		driver_profiles[profile_index].steering_wheel_linearity[i] = 1.0f;
+		driver_profiles[profile_index].joystick_deadzone[i] = 0.0f;
+		driver_profiles[profile_index].joystick_linearity[i] = 1.0f;
 		if (driver_profiles[profile_index].car_liveries[i])
 			safe_free(get_game_memory_pool(GAME_POOL_GAME_DATA), driver_profiles[profile_index].car_liveries[i]);
 		driver_profiles[profile_index].car_liveries[i] = build_car_database_car_livery_array();
+	}
+
+	if (get_joystick_list_count() > 0)
+	{
+		GUID *guid = get_joystick_list_guid(0);
+
+		if (guid)
+		{
+			int device_type = get_device_type(guid);
+
+			memcpy(&driver_profiles[profile_index].device_guid[0], guid, sizeof(GUID));
+			driver_profiles[profile_index].controller_type[0] = device_type == 3 ? 3 : 2;
+			driver_profiles[profile_index].controller_mapping_type[0] = 4;
+		}
 	}
 
 	driver_profiles[profile_index].music_group_type = 2;
