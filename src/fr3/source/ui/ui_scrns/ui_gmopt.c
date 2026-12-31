@@ -270,8 +270,7 @@ void game_options_update(void)
 			{
 				LANGUAGE *lang = &languages[game_options.language];
 
-				fn_set_ui_object_text[game_options.values[i]->type](game_options.values[i],
-					lang->name ? get_text(lang->name) : lang->display_name);
+				fn_set_ui_object_text[game_options.values[i]->type](game_options.values[i], lang->display_name);
 				break;
 			}
 			default:
