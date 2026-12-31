@@ -307,7 +307,12 @@ void draw_application_cubemap_reflections(void)
 				draw_3d_scene(0);
 				if (count > 0)
 				{
-					scan_track_objects_into_3d_scene(player_index, cubemap_sectors, count, 1);
+					scan_track_objects_into_3d_scene(player_index, cubemap_sectors, count, 0);
+					draw_3d_scene(0);
+				}
+				if (number_of_application_misc_objects)
+				{
+					scan_misc_object_sectors(render_info);
 					draw_3d_scene(0);
 				}
 				draw_3d_translucent_scene();
