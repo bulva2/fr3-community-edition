@@ -21,5 +21,7 @@ extern int memory_card_get_system_file_size(void);
 extern void initialise_memory_card(void);
 extern void memory_card_begin_batch_processing(void);
 extern void memory_card_end_batch_processing(void);
+extern void memory_card_set_async_save(int enabled);
+extern void memory_card_flush_async_save(void);
 
 #endif

@@ -81,6 +81,7 @@ UI_OBJECT *get_ui_high_score_screen(void); /* modules 11, 22: crashes when pushe
 UI_OBJECT *get_ui_drsel_screen(void);
 UI_OBJECT *get_ui_game_options_screen(void); /* modules 13, 51: game settings, opened from the settings menu (module 42) */
 UI_OBJECT *get_ui_file_screen(void); /* modules 15-18; checks get_gameflow_current_ui_module_type(), so it errors when pushed from another module */
+extern void draw_saving_indicator(void);
 UI_OBJECT *get_ui_ford_screen(void);
 UI_OBJECT *get_ui_gamef_screen(void); /* module 19: the game mode menu, in practice the main menu */
 UI_OBJECT *get_ui_multi_screen(void);

@@ -5,10 +5,12 @@
    matched to FR2's names by their call sites only (a guess). The two globals' names are ours. */
 
 #include <stdio.h>
+#include <string.h>
 #include <windows.h>
 #include <debug.h>
 #include <safestr.h>
 #include <files.h>
+#include <winmain.h>
 
 typedef struct
 {
@@ -28,20 +30,100 @@ BOOL WINAPI GetFileTime(HANDLE hFile, FILETIME *lpCreationTime, FILETIME *lpLast
 BOOL WINAPI CloseHandle(HANDLE hObject);
 BOOL WINAPI FileTimeToLocalFileTime(const FILETIME *lpFileTime, FILETIME *lpLocalFileTime);
 BOOL WINAPI FileTimeToSystemTime(const FILETIME *lpFileTime, SYSTEMTIME *lpSystemTime);
+BOOL WINAPI MoveFileExA(LPCSTR lpExistingFileName, LPCSTR lpNewFileName, DWORD dwFlags);
+BOOL WINAPI DeleteFileA(LPCSTR lpFileName);
+HANDLE WINAPI GetProcessHeap(void);
+void *WINAPI HeapAlloc(HANDLE hHeap, DWORD dwFlags, size_t dwBytes);
+BOOL WINAPI HeapFree(HANDLE hHeap, DWORD dwFlags, void *lpMem);
+HANDLE WINAPI CreateThread(void *lpThreadAttributes, size_t dwStackSize, DWORD (WINAPI *lpStartAddress)(void *),
+	void *lpParameter, DWORD dwCreationFlags, DWORD *lpThreadId);
+DWORD WINAPI WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds);
+
+#define MOVEFILE_REPLACE_EXISTING 0x00000001
+#define MOVEFILE_WRITE_THROUGH    0x00000008
+#define INFINITE                  0xFFFFFFFF
 
 #define MEMORY_CARD_BUSY -60
 #define MEMORY_CARD_NO_FILE -110
+
+typedef struct
+{
+	char dst_path[256];
+	char tmp_path[264];
+	unsigned char *data;
+	int size;
+} ASYNC_SAVE_JOB;
 
 int memory_card_busy_polls = 0;
 int memory_card_batch_processing = 0;
 
 static char memory_card_pathname[128];
+static int memory_card_async_save_enabled = 0;
+static HANDLE memory_card_save_thread = 0;
+
+static int write_file_atomic(const char *dst_path, const char *tmp_path, const void *buffer, int size)
+{
+	FILE *fp;
+	size_t written;
+
+	fp = fopen(tmp_path, "wb");
+	if (!fp)
+		return 0;
+	written = fwrite(buffer, 1, (size_t)size, fp);
+	fflush(fp);
+	fclose(fp);
+	if ((int)written != size)
+	{
+		DeleteFileA(tmp_path);
+		return 0;
+	}
+	if (!MoveFileExA(tmp_path, dst_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+	{
+		DeleteFileA(dst_path);
+		if (!MoveFileExA(tmp_path, dst_path, MOVEFILE_REPLACE_EXISTING))
+		{
+			DeleteFileA(tmp_path);
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static DWORD WINAPI async_save_worker(void *param)
+{
+	ASYNC_SAVE_JOB *job = (ASYNC_SAVE_JOB *)param;
+
+	if (job)
+	{
+		write_file_atomic(job->dst_path, job->tmp_path, job->data, job->size);
+		if (job->data)
+			HeapFree(GetProcessHeap(), 0, job->data);
+		HeapFree(GetProcessHeap(), 0, job);
+	}
+	return 0;
+}
+
+void memory_card_flush_async_save(void)
+{
+	if (memory_card_save_thread)
+	{
+		WaitForSingleObject(memory_card_save_thread, INFINITE);
+		CloseHandle(memory_card_save_thread);
+		memory_card_save_thread = 0;
+	}
+}
+
+void memory_card_set_async_save(int enabled)
+{
+	memory_card_async_save_enabled = enabled;
+}
 
 // FUNCTION: 0x40c1e0
 void initialise_memory_card(void)
 {
 	memory_card_batch_processing = 0;
 	memory_card_busy_polls = 0;
+	add_shutdown_function(memory_card_flush_async_save);
 }
 
 // FUNCTION: 0x40c200
@@ -112,6 +194,7 @@ int memory_card_calculate_blocks_required(int number_of_files, int *file_size_ar
 // FUNCTION: 0x40c2c0
 int memory_card_file_exist(int port, const char *pathname, const char *filename)
 {
+	memory_card_flush_async_save();
 	safe_sprintf(memory_card_pathname, sizeof(memory_card_pathname), "%s\\%s", pathname, filename);
 	if (file_exists(memory_card_pathname))
 		return 1;
@@ -130,6 +213,7 @@ int memory_card_load_data(int port, const char *pathname, const char *filename, 
 	FILE *fp;
 	int size;
 
+	memory_card_flush_async_save();
 	safe_sprintf(memory_card_pathname, sizeof(memory_card_pathname), "%s\\%s", pathname, filename);
 	if (!file_exists(memory_card_pathname))
 		return MEMORY_CARD_NO_FILE;
@@ -143,13 +227,40 @@ int memory_card_load_data(int port, const char *pathname, const char *filename, 
 // FUNCTION: 0x40c390
 int memory_card_save_data(int port, const char *pathname, const char *filename, void *buffer, int size)
 {
-	FILE *fp;
+	char tmp_path[264];
 
+	memory_card_flush_async_save();
 	safe_sprintf(memory_card_pathname, sizeof(memory_card_pathname), "%s\\%s", pathname, filename);
-	fp = safe_fopen(memory_card_pathname, "wb");
-	safe_fwrite(buffer, 1, size, fp);
-	safe_fclose(fp);
-	return 1;
+	safe_sprintf(tmp_path, sizeof(tmp_path), "%s.tmp", memory_card_pathname);
+
+	if (memory_card_async_save_enabled && size > 0)
+	{
+		ASYNC_SAVE_JOB *job = (ASYNC_SAVE_JOB *)HeapAlloc(GetProcessHeap(), 0, sizeof(ASYNC_SAVE_JOB));
+
+		if (job)
+		{
+			job->data = (unsigned char *)HeapAlloc(GetProcessHeap(), 0, (size_t)size);
+			if (job->data)
+			{
+				HANDLE thread;
+
+				safe_strcpy(job->dst_path, sizeof(job->dst_path), memory_card_pathname);
+				safe_strcpy(job->tmp_path, sizeof(job->tmp_path), tmp_path);
+				memcpy(job->data, buffer, (size_t)size);
+				job->size = size;
+				thread = CreateThread(NULL, 0, async_save_worker, job, 0, NULL);
+				if (thread)
+				{
+					memory_card_save_thread = thread;
+					return 1;
+				}
+				HeapFree(GetProcessHeap(), 0, job->data);
+			}
+			HeapFree(GetProcessHeap(), 0, job);
+		}
+	}
+
+	return write_file_atomic(memory_card_pathname, tmp_path, buffer, size);
 }
 
 // FUNCTION: 0x40c3f0
@@ -157,14 +268,18 @@ void memory_card_begin_asynchronous_load(int port, const char *pathname, const c
 	int buffer_size)
 {
 	memory_card_load_data(port, pathname, filename, buffer, buffer_size);
-	memory_card_busy_polls = 10;
+	memory_card_busy_polls = 0;
 }
 
 // FUNCTION: 0x40c410
 void memory_card_begin_asynchronous_save(int port, const char *pathname, const char *filename, void *buffer, int size)
 {
+	int prev_async = memory_card_async_save_enabled;
+
+	memory_card_async_save_enabled = 1;
 	memory_card_save_data(port, pathname, filename, buffer, size);
-	memory_card_busy_polls = 10;
+	memory_card_async_save_enabled = prev_async;
+	memory_card_busy_polls = 0;
 }
 
 // FUNCTION: 0x40c430

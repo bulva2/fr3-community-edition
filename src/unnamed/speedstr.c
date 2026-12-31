@@ -119,8 +119,8 @@ void draw_speed_streak(int i, float x1, float y1, float x2, float y2, float cent
 	vertices[0].j = y1;
 	vertices[1].i = x2;
 	vertices[1].j = y2;
-	dx = x1 - centre_x;
-	dy = y1 - centre_y;
+	dx = x2 - centre_x;
+	dy = y2 - centre_y;
 	magnitude = (float)sqrt(dx * dx + dy * dy);
 	dx *= (1.0f / magnitude);
 	dy *= (1.0f / magnitude);
@@ -128,8 +128,8 @@ void draw_speed_streak(int i, float x1, float y1, float x2, float y2, float cent
 	y = centre_y + dy * length;
 	vertices[2].i = x;
 	vertices[2].j = y;
-	dx = x2 - centre_x;
-	dy = y2 - centre_y;
+	dx = x1 - centre_x;
+	dy = y1 - centre_y;
 	magnitude = (float)sqrt(dx * dx + dy * dy);
 	dx *= (1.0f / magnitude);
 	dy *= (1.0f / magnitude);
@@ -153,9 +153,9 @@ void draw_speed_streak(int i, float x1, float y1, float x2, float y2, float cent
 	vertices[1].u = offset;
 	vertices[1].v = v2;
 	vertices[2].u = offset + 1.0f;
-	vertices[2].v = v1;
+	vertices[2].v = v2;
 	vertices[3].u = offset + 1.0f;
-	vertices[3].v = v2;
+	vertices[3].v = v1;
 	vertices[0].q = 1.0f;
 	vertices[1].q = 1.0f;
 	vertices[2].q = 0.25f;
@@ -223,14 +223,14 @@ void draw_speed_streaks(float x1, float y1, float x2, float y2, float centre_x, 
 
 	for (i = 0; i < STREAKS_ACROSS; i++)
 	{
-		x = i * x_step;
+		x = x1 + i * x_step;
 		x_end = x + x_step;
 		draw_speed_streak(streak++, x, y1, x_end, y1, centre_x, centre_y, centre_colour, colour, strength, length);
 	}
 
 	for (i = 0; i < STREAKS_DOWN; i++)
 	{
-		y = i * y_step;
+		y = y1 + i * y_step;
 		y_end = y + y_step;
 		draw_speed_streak(streak++, x2, y, x2, y_end, centre_x, centre_y, centre_colour, colour, strength, length);
 	}
@@ -241,14 +241,14 @@ void draw_speed_streaks(float x1, float y1, float x2, float y2, float centre_x, 
 		float fade = (float)fabs(i - middle) / middle;
 
 		fade *= fade;
-		x = i * x_step;
+		x = x1 + i * x_step;
 		x_end = x + x_step;
 		draw_speed_streak(streak++, x, y2, x_end, y2, centre_x, centre_y, centre_colour, colour, strength * fade, length);
 	}
 
 	for (i = 0; i < STREAKS_DOWN; i++)
 	{
-		y = i * y_step;
+		y = y1 + i * y_step;
 		y_end = y + y_step;
 		draw_speed_streak(streak++, x1, y, x1, y_end, centre_x, centre_y, centre_colour, colour, strength, length);
 	}
@@ -258,6 +258,7 @@ void draw_speed_streaks(float x1, float y1, float x2, float y2, float centre_x, 
 void set_speed_streak_render_state(TEXTURE *texture)
 {
 	set_d3d_alpha_fog_zbuffer(1, 0, 0, 0);
+	set_d3d_render_state(0x16, 1);
 	set_d3d_render_state(0x13, 2);
 	set_d3d_render_state(0x14, 2);
 	set_d3d_gouraud_texture_shading(texture);

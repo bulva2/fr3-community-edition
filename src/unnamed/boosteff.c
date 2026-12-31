@@ -362,6 +362,7 @@ void set_boost_render_states(void)
 	set_d3d_render_state_without_flush(0xf, 0);
 	set_d3d_render_state_without_flush(0x13, 5);
 	set_d3d_render_state_without_flush(0x14, 6);
+	set_d3d_render_state_without_flush(0x16, 1);
 	set_d3d_render_state_without_flush(7, 0);
 	set_d3d_render_state_without_flush(0x91, 1);
 	set_d3d_render_state_without_flush(0x93, 1);
@@ -370,7 +371,7 @@ void set_boost_render_states(void)
 	set_d3d_texture_stage_state_without_flush(0, 1, 5);
 	set_d3d_texture_stage_state_without_flush(0, 2, 2);
 	set_d3d_texture_stage_state_without_flush(0, 3, 0);
-	set_d3d_texture_stage_state_without_flush(0, 4, 4);
+	set_d3d_texture_stage_state_without_flush(0, 4, 3);
 	set_d3d_texture_stage_state_without_flush(0, 5, 2);
 	set_d3d_texture_stage_state_without_flush(0, 6, 0);
 	set_d3d_sampler_state_without_flush(0, 5, 2);

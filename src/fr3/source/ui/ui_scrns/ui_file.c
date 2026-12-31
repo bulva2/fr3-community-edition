@@ -23,6 +23,63 @@
 #include <langbase.h>
 #include <ui_man.h>
 #include <gf_uimod.h>
+#include <memcard.h>
+#include <frametime.h>
+#include <fontsys.h>
+#include <colour.h>
+#include <at428ec0.h>
+#include <screen.h>
+#include <viewport.h>
+
+static unsigned int save_indicator_start_ms = 0;
+static unsigned int save_indicator_end_ms = 0;
+
+static void trigger_save_indicator(void)
+{
+	save_indicator_start_ms = get_time_in_milliseconds();
+	save_indicator_end_ms = save_indicator_start_ms + 1200;
+}
+
+void draw_saving_indicator(void)
+{
+	unsigned int now;
+	unsigned int remaining;
+	float alpha;
+	RGB_COLOUR colour;
+	wchar_t *text = L"SAVING...";
+	float width;
+	float x;
+
+	if (save_indicator_end_ms == 0)
+		return;
+	now = get_time_in_milliseconds();
+	if ((int)(save_indicator_end_ms - now) <= 0)
+	{
+		save_indicator_end_ms = 0;
+		return;
+	}
+	if (!get_font_type_loaded(2))
+		return;
+
+	remaining = save_indicator_end_ms - now;
+	alpha = (remaining < 300) ? ((float)remaining / 300.0f) : 1.0f;
+
+	if (begin_2d_rendering())
+	{
+		colour.r = 240;
+		colour.g = 220;
+		colour.b = 90;
+		colour.a = (unsigned char)(255.0f * alpha);
+		set_font_colour(colour);
+		set_font_type(2);
+		width = get_font_string_length_virtual(text);
+		x = 0.96f - width;
+		set_ui_alignment((x + width * 0.5f) * get_screen_width(main_screen));
+		draw_text_virtual(text, x, 0.92f, 0);
+		clear_ui_alignment();
+		end_2d_rendering();
+	}
+}
 
 void file_screen_notify_function(UI_OBJECT *obj, int arg);
 void file_set_texts_for_module(int unused);
@@ -62,6 +119,7 @@ void file_screen_notify_function(UI_OBJECT *obj, int arg)
 {
 	ENTITY *session = get_session_entity();
 	int paused = 0;
+	int module_type = get_gameflow_current_ui_module_type();
 
 	if (session)
 		paused = ((SESSION_ENTITY *)session->data)->ingame_paused_flag;
@@ -69,6 +127,11 @@ void file_screen_notify_function(UI_OBJECT *obj, int arg)
 	{
 		int start = 1;
 
+		if (module_type == UI_MODULE_FILE_AUTOSAVE)
+		{
+			file_start_operation();
+			return;
+		}
 		if (!paused)
 		{
 			pause_all_sound_groups();
@@ -85,7 +148,7 @@ void file_screen_notify_function(UI_OBJECT *obj, int arg)
 	{
 		if (is_a_popup_active())
 			deactivate_a_popup_box();
-		if (!paused)
+		if (module_type != UI_MODULE_FILE_AUTOSAVE && !paused)
 		{
 			resume_all_sound_groups();
 			update_sound_system();
@@ -208,7 +271,6 @@ void file_load(int type, int port, int save_type, int save_index)
 		ui_repaint();
 		flip_screen();
 		result = load_game_data(port, save_type, save_index, 0);
-		Sleep(200);
 	}
 	if (result >= 1)
 		set_game_flow_ui_module_state(2);
@@ -265,14 +327,30 @@ void file_save(int type, int port, int save_type, int save_index)
 {
 	int result;
 
-	file_set_texts_for_module(0);
-	result = save_game_data(port, save_type, save_index, 1);
-	if (result == 1)
+	if (type == UI_MODULE_FILE_AUTOSAVE)
 	{
-		ui_repaint();
-		flip_screen();
-		result = save_game_data(port, save_type, save_index, 0);
-		Sleep(200);
+		result = save_game_data(port, save_type, save_index, 1);
+		if (result == 1)
+		{
+			memory_card_set_async_save(1);
+			result = save_game_data(port, save_type, save_index, 0);
+			memory_card_set_async_save(0);
+			if (result == 1)
+				trigger_save_indicator();
+		}
+	}
+	else
+	{
+		file_set_texts_for_module(0);
+		result = save_game_data(port, save_type, save_index, 1);
+		if (result == 1)
+		{
+			memory_card_set_async_save(1);
+			result = save_game_data(port, save_type, save_index, 0);
+			memory_card_set_async_save(0);
+			if (result == 1)
+				trigger_save_indicator();
+		}
 	}
 	set_save_game_error(0);
 	switch (result)
