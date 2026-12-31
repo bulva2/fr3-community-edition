@@ -1743,7 +1743,7 @@ void model_steering_input_system(CAR_MODEL *car_model, float steering, float *wh
 				steering_max = get_model_max_steering_angle(control, current_model.car_speed);
 			steering_input = steering_max * steering;
 			steering_speed = get_model_max_steering_speed(control, current_model.car_speed);
-			if (car_model->slide)
+			if (car_model->slide && car_model->simulation_mode != 2)
 			{
 				float temp_steering;
 
@@ -1766,7 +1766,7 @@ void model_steering_input_system(CAR_MODEL *car_model, float steering, float *wh
 				if (!(*wheel_heading * new_steering_max > 0.0f && (float)fabs(*wheel_heading) > (float)fabs(new_steering_max)))
 					steering_speed *= control->steering_return_speed;
 			}
-			else if (car_model->slide_fast)
+			else if (car_model->slide_fast && car_model->simulation_mode != 2)
 				steering_speed *= control->steering_return_speed;
 			else if (steering_input * *wheel_heading < 0.0f)
 				steering_speed *= control->steering_return_speed;
@@ -2785,6 +2785,20 @@ void update_car_model_grip(CAR_MODEL *car_model)
 			grip = tyre->road_magic_grip_number;
 			grip *= (1.0f + car_model->physics->collision_points[wheel_loop].wheel_data->gameplay_friction_value_addition);
 			break;
+	}
+
+	if (car_model->simulation_mode == 2)
+	{
+		float front_grip;
+
+		car_model->physics->collision_points[2].wheel_data->magic_grip_number = grip;
+		car_model->physics->collision_points[3].wheel_data->magic_grip_number = grip;
+		tyre = current_model.tyre_data[1];
+		front_grip = (surface == 1 ? tyre->offroad_magic_grip_number : tyre->road_magic_grip_number)
+			* (1.0f + car_model->physics->collision_points[0].wheel_data->gameplay_friction_value_addition);
+		car_model->physics->collision_points[0].wheel_data->magic_grip_number = front_grip;
+		car_model->physics->collision_points[1].wheel_data->magic_grip_number = front_grip;
+		return;
 	}
 
 	current_grip = car_model->physics->collision_points[wheel_loop].wheel_data->magic_grip_number;
