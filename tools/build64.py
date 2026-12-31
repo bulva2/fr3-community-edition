@@ -60,6 +60,10 @@ def copy_sources(out=OUT, change=lambda text: text, changes=''):
         if not copy.exists() or copy.read_bytes() != text:
             copy.write_bytes(text)
 
+    for copy in (out / 'src').rglob('*.[ch]'):        # of files that are no longer in src
+        if copy.relative_to(out / 'src').as_posix() not in texts:
+            copy.unlink()
+
     if (new, changes) != (old, old_changes):
         store.write_bytes(pickle.dumps((rules, changes, new)))
 

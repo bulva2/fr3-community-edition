@@ -56,6 +56,8 @@
 #include <flarelst.h>
 #include <trklight.h>
 #include <viewport.h>
+#include <d3dwrap.h>
+#include <dispset.h>
 
 #define PI 3.14159265359
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -81,6 +83,10 @@ void draw_application_misc_3d_objects(void);
 void draw_application_3d_objects(void);
 void draw_application_translucent_lists(void);
 void draw_application_3d_fog_effect(void);
+#ifdef _WIN64
+static void draw_application_depth_effects(void);
+static void set_leaves(APPLICATION_RENDER_SETTINGS *render_info);
+#endif
 void draw_application_light_flare_systems(void);
 void draw_application_3d_special_effect_layers(void);
 void draw_application_3d_drafting_effect(void);
@@ -154,6 +160,10 @@ void draw_application_3d_scene(void)
 	draw_application_misc_3d_objects();
 	draw_application_debug_objects();
 	draw_application_3d_objects();
+#ifdef _WIN64
+	if (graphics_options & (GRAPHICS_OPTION_AMBIENT_OCCLUSION | GRAPHICS_OPTION_ROAD_DETAIL))
+		draw_application_depth_effects();
+#endif
 	draw_application_translucent_lists();
 	draw_application_3d_fog_effect();
 	draw_application_light_flare_systems();
@@ -377,13 +387,6 @@ void draw_application_horizon_objects(void)
 				{
 					switch (render_target)
 					{
-						case RENDER_TARGET_MIRROR:
-							clear_depth_buffer_to_z(210.0f);
-							set_current_3d_flare_list(render_info->flare_list);
-							insert_track_light_flares();
-							if (OBJECT_3D_ID_VALID(get_track_horizon_id()))
-								draw_3d_horizon_object(get_track_horizon_id());
-							break;
 						case RENDER_TARGET_ENVMAP:
 							if (OBJECT_3D_ID_VALID(get_track_mini_horizon_id()))
 								draw_3d_horizon_object(get_track_mini_horizon_id());
@@ -451,6 +454,18 @@ void assign_application_car_shadows(void)
 				car = car->next;
 			}
 
+			/* the cars in the mirror get the shadows that are left */
+			if (application_render_setting_table[player_index][RENDER_TARGET_MIRROR].valid &&
+				application_render_setting_table[player_index][RENDER_TARGET_MIRROR].drawable)
+			{
+				for (car = application_render_setting_table[player_index][RENDER_TARGET_MIRROR].first_car; car && shadow_count < max_shadows; car = car->next)
+					if (car->state->shadow_index == -1)
+					{
+						car->state->shadow_index = shadow_index + shadow_count;
+						shadow_count++;
+					}
+			}
+
 			shadow_index += shadow_count;
 			car = NULL;
 			shadow_count = 0;
@@ -515,6 +530,10 @@ void draw_application_track_sectors(void)
 							scan_origin = get_render_target_scan_origin(render_info);
 							number_of_sectors = scan_track_sectors_into_3d_scene(player_index, render_info->sector_scan_radius, scan_origin,
 								&visible_sectors[number_of_visible_sectors], MAX_VISIBLE_SECTORS - number_of_visible_sectors);
+
+							for (car = render_info->first_car; car; car = car->next)
+								insert_car_projections_into_track(car->inst3d, car->state->shadow_index);
+
 							break;
 						case RENDER_TARGET_MAIN:
 						default:
@@ -595,9 +614,6 @@ void draw_application_track_objects(void)
 				{
 					switch (render_target)
 					{
-						case RENDER_TARGET_MIRROR:
-							scan_track_objects_into_3d_scene(player_index, &visible_sectors[render_info->visible_sector_offset], render_info->number_of_visible_sectors, 1);
-							break;
 						case RENDER_TARGET_ENVMAP:
 							scan_track_objects_into_3d_scene(player_index, &visible_sectors[render_info->visible_sector_offset], render_info->number_of_visible_sectors, 1);
 							break;
@@ -682,6 +698,9 @@ void draw_application_3d_objects(void)
 						if (begin_rendering_system())
 						{
 							assign_car_shadow_textures(render_info);
+#ifdef _WIN64
+							set_leaves(render_info);
+#endif
 							draw_3d_scene(0);
 							end_rendering_system();
 						}
@@ -691,6 +710,71 @@ void draw_application_3d_objects(void)
 		}
 	}
 }
+
+#ifdef _WIN64
+static void set_leaves(APPLICATION_RENDER_SETTINGS *render_info)
+{
+	VIEWPOINT projection;
+	VECTOR light = get_track_light_direction();
+	VECTOR point;
+	float sun[3];
+
+	get_d3d_projection_matrix(&projection);
+	point.x = point.y = point.z = point.w = 1.0f;
+	multiply_4d_matrix_vector(&point, &projection, &point);
+	sun[0] = -(light.x * render_info->vp.xv.x + light.y * render_info->vp.xv.y + light.z * render_info->vp.xv.z);
+	sun[1] = -(light.x * render_info->vp.yv.x + light.y * render_info->vp.yv.y + light.z * render_info->vp.yv.z);
+	sun[2] = -(light.x * render_info->vp.zv.x + light.y * render_info->vp.zv.y + light.z * render_info->vp.zv.z);
+	x64_set_leaves((graphics_options & GRAPHICS_OPTION_LEAVES) != 0, point.x, point.y, sun);
+}
+
+/* The effects made from the depth buffer: before the translucent things, which leave no depth. */
+static void draw_application_depth_effects(void)
+{
+	int player_index;
+
+	for (player_index = 0; player_index < MAX_PLAYERS; player_index++)
+	{
+		APPLICATION_RENDER_SETTINGS *render_info = &application_render_setting_table[player_index][RENDER_TARGET_MAIN];
+
+		if (render_info->valid && render_info->drawable)
+		{
+			set_application_3d_environment_settings(render_info, 4);
+			begin_application_render_target(render_info, 0, 0, 0);
+			if (begin_rendering_system())
+			{
+				VIEWPOINT projection;
+				VECTOR point;
+				VECTOR near_point;
+				VECTOR far_point;
+				float b;
+
+				get_d3d_projection_matrix(&projection);
+				point.x = point.y = point.z = point.w = 1.0f;
+				multiply_4d_matrix_vector(&near_point, &projection, &point);
+				point.z = 2.0f;
+				multiply_4d_matrix_vector(&far_point, &projection, &point);
+				b = (near_point.z / near_point.w - far_point.z / far_point.w) * 2.0f;
+				if (graphics_options & GRAPHICS_OPTION_ROAD_DETAIL)
+				{
+					float camera[4][4] =
+					{
+						{render_info->vp.xv.x, render_info->vp.xv.y, render_info->vp.xv.z},
+						{render_info->vp.yv.x, render_info->vp.yv.y, render_info->vp.yv.z},
+						{render_info->vp.zv.x, render_info->vp.zv.y, render_info->vp.zv.z},
+						{render_info->vp.position.x, render_info->vp.position.y, render_info->vp.position.z}
+					};
+
+					x64_draw_road_detail(near_point.x, near_point.y, near_point.z / near_point.w - b, b, camera[0]);
+				}
+				if (graphics_options & GRAPHICS_OPTION_AMBIENT_OCCLUSION)
+					x64_draw_ambient_occlusion(near_point.x, near_point.y, near_point.z / near_point.w - b, b);
+				end_rendering_system();
+			}
+		}
+	}
+}
+#endif
 
 // FUNCTION: 0x51b4b0
 void draw_application_translucent_lists(void)
@@ -785,53 +869,10 @@ void draw_application_light_flare_systems(void)
 // FUNCTION: 0x51b6c0
 void draw_application_3d_special_effect_layers(void)
 {
-	float heat_haze_intensity;
 	float dof_intensity;
-	int heat_haze_active;
 	float dof_depth;
-	APPLICATION_RENDER_SETTINGS *render_info;
 	ENTITY *session = get_session_entity();
-	int dof_active;
 	int player_index;
-
-	for (player_index = 0; player_index < MAX_PLAYERS; player_index++)
-	{
-		ENTITY *director = get_director_entity(session, player_index);
-
-		render_info = &application_render_setting_table[player_index][RENDER_TARGET_MIRROR];
-		dof_active = 0;
-		heat_haze_active = 0;
-		if (render_info->valid && render_info->drawable)
-		{
-			set_application_3d_environment_settings(render_info, 4);
-			begin_application_render_target(render_info, 0, 0, 0);
-			if (director)
-				heat_haze_active = get_director_camera_heat_haze(director, &heat_haze_intensity);
-			if (heat_haze_active == 1)
-			{
-				set_3d_effects_active(1);
-				set_heat_haze_strength(heat_haze_intensity);
-				set_heat_haze_depth(25.0f);
-			}
-			else
-				set_3d_effects_inactive(1);
-			if (director)
-				dof_active = get_director_camera_depth_of_field(director, &dof_intensity, &dof_depth);
-			if (dof_active == 1)
-			{
-				set_3d_effects_active(2);
-				set_depth_of_field_strength(dof_intensity);
-				set_depth_of_field_depth(dof_depth);
-			}
-			else
-				set_3d_effects_inactive(2);
-			if (begin_rendering_system())
-			{
-				draw_3d_special_effects(game_delta_time);
-				end_rendering_system();
-			}
-		}
-	}
 
 	for (player_index = 0; player_index < MAX_PLAYERS; player_index++)
 	{

@@ -171,7 +171,8 @@ enum
 	UI_OPTION_DISPLAY_WINDOW,
 	UI_OPTION_DISPLAY_FRAME_RATE,
 	UI_OPTION_DISPLAY_ANTIALIASING,
-	UI_OPTION_DISPLAY_FILTERING
+	UI_OPTION_DISPLAY_FILTERING,
+	UI_OPTION_DISPLAY_EFFECTS
 };
 
 static void interpret_ui_car_select_data(UI_DATA_OUTPUT_STRUCT *ui_data_output_ptr);
@@ -1381,6 +1382,7 @@ static void interpret_ui_options_display_data(UI_DATA_OUTPUT_STRUCT *ui_data_out
 	int maximum_frame_rate = application_settings.maximum_frame_rate;
 	int antialiasing = application_settings.antialiasing;
 	int texture_filtering = application_settings.texture_filtering;
+	int effects = graphics_options;
 
 	next_module = UI_MODULE_OPTIONS;
 
@@ -1412,6 +1414,10 @@ static void interpret_ui_options_display_data(UI_DATA_OUTPUT_STRUCT *ui_data_out
 
 			case UI_OPTION_DISPLAY_FILTERING:
 				texture_filtering = get_ui_data_item_int(ui_data_item);
+				break;
+
+			case UI_OPTION_DISPLAY_EFFECTS:
+				effects = get_ui_data_item_int(ui_data_item);
 				break;
 
 			case UI_OPTION_POSITION_SCREEN:
@@ -1477,7 +1483,7 @@ static void interpret_ui_options_display_data(UI_DATA_OUTPUT_STRUCT *ui_data_out
 		}
 	}
 
-	change_display_settings(width, height, window_status, maximum_frame_rate, antialiasing, texture_filtering);
+	change_display_settings(width, height, window_status, maximum_frame_rate, antialiasing, texture_filtering, effects);
 	update_gameflow_current_stage(GAMEFLOW_STAGE_UI, next_module, MODULE_MOVE_TYPE_FORWARDS);
 }
 

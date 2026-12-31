@@ -26,49 +26,77 @@ typedef struct
 	const wchar_t *antialiasing_text;
 	const wchar_t *filtering_text;
 	const wchar_t *window_texts[3];
+	const wchar_t *effect_texts[7];
+	const wchar_t *detail_texts[2];
 } KNOWN_LANGUAGE;
 
 static const KNOWN_LANGUAGE known_languages[] =
 {
 	{0, "en", 0x83, L"ENGLISH", L"CHANGE LANGUAGE", "standard", L"Legal IssuesRegular",
 		L"FPS LIMIT", L"ANTI-ALIASING", L"TEXTURE FILTERING",
-		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"}},
+		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"},
+		{L"SHADOWS", L"REFLECTIONS", L"DEPTH OF FIELD", L"HEAT HAZE", L"BLOOM", L"ROAD DETAIL", L"TREES"},
+		{L"ORIGINAL", L"ENHANCED"}},
 	{1, "us", 0, L"ENGLISH (US)", L"CHANGE LANGUAGE", "standard", L"Legal IssuesRegular",
 		L"FPS LIMIT", L"ANTI-ALIASING", L"TEXTURE FILTERING",
-		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"}},
+		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"},
+		{L"SHADOWS", L"REFLECTIONS", L"DEPTH OF FIELD", L"HEAT HAZE", L"BLOOM", L"ROAD DETAIL", L"TREES"},
+		{L"ORIGINAL", L"ENHANCED"}},
 	{2, "fr", 0x84, L"FRANCAIS", L"CHANGER DE LANGUE", "standard", L"Legal IssuesRegular",
 		L"LIMITE FPS", L"ANTICRENELAGE", L"FILTRAGE TEXTURES",
-		{L"FENETRE", L"PLEIN ECRAN", L"SANS BORDURE"}},
+		{L"FENETRE", L"PLEIN ECRAN", L"SANS BORDURE"},
+		{L"OMBRES", L"REFLETS", L"PROFONDEUR", L"BRUME DE CHALEUR", L"BLOOM", L"DETAIL ROUTE", L"ARBRES"},
+		{L"ORIGINAL", L"AMELIORE"}},
 	{3, "gr", 0x85, L"DEUTSCH", L"SPRACHE \x00c4NDERN", "standard", L"Legal IssuesRegular",
 		L"FPS-LIMIT", L"KANTENGL\x00c4TTUNG", L"TEXTURFILTER",
-		{L"FENSTER", L"VOLLBILD", L"RANDLOS"}},
+		{L"FENSTER", L"VOLLBILD", L"RANDLOS"},
+		{L"SCHATTEN", L"SPIEGELUNGEN", L"TIEFENSCH\x00c4RFE", L"HITZEFLIMMERN", L"BLOOM", L"STRASSENDETAILS", L"B\x00c4UME"},
+		{L"ORIGINAL", L"VERBESSERT"}},
 	{4, "it", 0x86, L"ITALIANO", L"CAMBIA LINGUA", "standard", L"Legal IssuesRegular",
 		L"LIMITE FPS", L"ANTI-ALIASING", L"FILTRO TEXTURE",
-		{L"FINESTRA", L"SCHERMO INTERO", L"SENZA BORDI"}},
+		{L"FINESTRA", L"SCHERMO INTERO", L"SENZA BORDI"},
+		{L"OMBRE", L"RIFLESSI", L"PROFONDITA CAMPO", L"FOSCHIA DI CALORE", L"BLOOM", L"DETTAGLIO STRADA", L"ALBERI"},
+		{L"ORIGINALE", L"MIGLIORATO"}},
 	{5, "sp", 0x87, L"ESPANOL", L"CAMBIAR IDIOMA", "standard", L"Legal IssuesRegular",
 		L"L\x00cdMITE FPS", L"ANTIALIASING", L"FILTRO TEXTURAS",
-		{L"VENTANA", L"PANTALLA COMPLETA", L"SIN BORDES"}},
+		{L"VENTANA", L"PANTALLA COMPLETA", L"SIN BORDES"},
+		{L"SOMBRAS", L"REFLEJOS", L"PROFUNDIDAD", L"BRUMA DE CALOR", L"BLOOM", L"DETALLE CARRETERA", L"\x00c1RBOLES"},
+		{L"ORIGINAL", L"MEJORADO"}},
 	{6, "jp", 0, L"JAPANESE", L"CHANGE LANGUAGE", "standard", L"MS UI Gothic",
 		L"FPS LIMIT", L"ANTI-ALIASING", L"TEXTURE FILTERING",
-		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"}},
+		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"},
+		{L"SHADOWS", L"REFLECTIONS", L"DEPTH OF FIELD", L"HEAT HAZE", L"BLOOM", L"ROAD DETAIL", L"TREES"},
+		{L"ORIGINAL", L"ENHANCED"}},
 	{7, "cz", 0x88, L"CESKY", L"ZM\x011aNIT JAZYK", "czech", L"MS UI Gothic",
 		L"LIMIT FPS", L"VYHLAZOV\x00c1N\x00cd", L"FILTR TEXTUR",
-		{L"OKNO", L"CEL\x00c1 OBRAZOVKA", L"BEZ OKRAJ\x016e"}},
+		{L"OKNO", L"CEL\x00c1 OBRAZOVKA", L"BEZ OKRAJ\x016e"},
+		{L"ST\x00cdNY", L"ODRAZY", L"HLOUBKA OSTROSTI", L"CHV\x011aN\x00cd VZDUCHU", L"Z\x00c1\x0158" L"E", L"DETAILY SILNICE", L"STROMY"},
+		{L"P\x016eVODN\x00cd", L"VYLEP\x0160" L"EN\x00c9"}},
 	{8, "ru", 0x8a, L"\x0420\x0423\x0421\x0421\x041a\x0418\x0419", L"\x0421\x041c\x0415\x041d\x0418\x0422\x042c \x042f\x0417\x042b\x041a", "russia", L"ARIAL",
 		L"\x041b\x0418\x041c\x0418\x0422 FPS", L"\x0421\x0413\x041b\x0410\x0416\x0418\x0412\x0410\x041d\x0418\x0415", L"\x0424\x0418\x041b\x042c\x0422\x0420 \x0422\x0415\x041a\x0421\x0422\x0423\x0420",
-		{L"\x041e\x041a\x041d\x041e", L"\x041f\x041e\x041b\x041d\x042b\x0419 \x042d\x041a\x0420\x0410\x041d", L"\x0411\x0415\x0417 \x0420\x0410\x041c\x041a\x0418"}},
+		{L"\x041e\x041a\x041d\x041e", L"\x041f\x041e\x041b\x041d\x042b\x0419 \x042d\x041a\x0420\x0410\x041d", L"\x0411\x0415\x0417 \x0420\x0410\x041c\x041a\x0418"},
+		{L"\x0422\x0415\x041d\x0418", L"\x041e\x0422\x0420\x0410\x0416\x0415\x041d\x0418\x042f", L"\x0413\x041b\x0423\x0411\x0418\x041d\x0410 \x0420\x0415\x0417\x041a\x041e\x0421\x0422\x0418", L"\x041c\x0410\x0420\x0415\x0412\x041e", L"\x0421\x0412\x0415\x0427\x0415\x041d\x0418\x0415", L"\x0414\x0415\x0422\x0410\x041b\x0418 \x0414\x041e\x0420\x041e\x0413\x0418", L"\x0414\x0415\x0420\x0415\x0412\x042c\x042f"},
+		{L"\x041e\x0420\x0418\x0413\x0418\x041d\x0410\x041b", L"\x0423\x041b\x0423\x0427\x0428\x0415\x041d\x041e"}},
 	{9, "pl", 0, L"POLSKI", L"CHANGE LANGUAGE", "standard", L"Legal IssuesRegular",
 		L"FPS LIMIT", L"ANTI-ALIASING", L"TEXTURE FILTERING",
-		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"}},
+		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"},
+		{L"SHADOWS", L"REFLECTIONS", L"DEPTH OF FIELD", L"HEAT HAZE", L"BLOOM", L"ROAD DETAIL", L"TREES"},
+		{L"ORIGINAL", L"ENHANCED"}},
 	{10, "hn", 0, L"MAGYAR", L"CHANGE LANGUAGE", "standard", L"Legal IssuesRegular",
 		L"FPS LIMIT", L"ANTI-ALIASING", L"TEXTURE FILTERING",
-		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"}},
+		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"},
+		{L"SHADOWS", L"REFLECTIONS", L"DEPTH OF FIELD", L"HEAT HAZE", L"BLOOM", L"ROAD DETAIL", L"TREES"},
+		{L"ORIGINAL", L"ENHANCED"}},
 	{11, "rm", 0, L"ROMANA", L"CHANGE LANGUAGE", "standard", L"Legal IssuesRegular",
 		L"FPS LIMIT", L"ANTI-ALIASING", L"TEXTURE FILTERING",
-		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"}},
+		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"},
+		{L"SHADOWS", L"REFLECTIONS", L"DEPTH OF FIELD", L"HEAT HAZE", L"BLOOM", L"ROAD DETAIL", L"TREES"},
+		{L"ORIGINAL", L"ENHANCED"}},
 	{12, "tk", 0, L"TURKCE", L"CHANGE LANGUAGE", "standard", L"Legal IssuesRegular",
 		L"FPS LIMIT", L"ANTI-ALIASING", L"TEXTURE FILTERING",
-		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"}}
+		{L"WINDOW", L"FULL SCREEN", L"BORDERLESS"},
+		{L"SHADOWS", L"REFLECTIONS", L"DEPTH OF FIELD", L"HEAT HAZE", L"BLOOM", L"ROAD DETAIL", L"TREES"},
+		{L"ORIGINAL", L"ENHANCED"}}
 };
 
 int system_language = DEFAULT_LANGUAGE;
@@ -125,6 +153,12 @@ static void add_scanned_language(const char *code, const char *filename, int *ne
 		dst->window_texts[0] = (wchar_t *)known->window_texts[0];
 		dst->window_texts[1] = (wchar_t *)known->window_texts[1];
 		dst->window_texts[2] = (wchar_t *)known->window_texts[2];
+
+		for (i = 0; i < 7; i++)
+			dst->effect_texts[i] = (wchar_t *)known->effect_texts[i];
+
+		dst->detail_texts[0] = (wchar_t *)known->detail_texts[0];
+		dst->detail_texts[1] = (wchar_t *)known->detail_texts[1];
 		for (i = 0; i < 31 && code[i]; i++)
 			dst->display_name[i] = (wchar_t)toupper((unsigned char)code[i]);
 		dst->display_name[i] = 0;
@@ -147,6 +181,12 @@ static void add_scanned_language(const char *code, const char *filename, int *ne
 		dst->window_texts[0] = L"WINDOW";
 		dst->window_texts[1] = L"FULL SCREEN";
 		dst->window_texts[2] = L"BORDERLESS";
+
+		for (i = 0; i < 7; i++)
+			dst->effect_texts[i] = (wchar_t *)known_languages[0].effect_texts[i];
+
+		dst->detail_texts[0] = (wchar_t *)known_languages[0].detail_texts[0];
+		dst->detail_texts[1] = (wchar_t *)known_languages[0].detail_texts[1];
 		for (i = 0; i < 31 && code[i]; i++)
 			dst->display_name[i] = (wchar_t)toupper((unsigned char)code[i]);
 		dst->display_name[i] = 0;

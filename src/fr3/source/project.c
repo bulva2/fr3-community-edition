@@ -89,7 +89,7 @@ void read_registry_settings(void)
 	int index;
 	long result;
 
-	graphics_options = GRAPHICS_OPTION_ALL;		/* 0 in the original: without the registry every effect was off */
+	graphics_options = GRAPHICS_OPTION_ALL & ~GRAPHICS_OPTION_AMBIENT_OCCLUSION;		/* 0 in the original: without the registry every effect was off */
 	application_colour_depth = 32;
 	application_model_detail = 2;
 	application_settings.network_port = 2300;

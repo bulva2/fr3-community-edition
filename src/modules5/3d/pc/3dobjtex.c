@@ -311,6 +311,9 @@ void load_object_3d_textures(MEMORY_POOL pool, OBJECT_3D_DATABASE_INFO *database
 					texture = create_texture_map(texture_width, texture_height, texture_format, levels + 1, 0, database->system_texture_palettes[0]);
 			}
 			database->system_textures[current_texture] = texture;
+#ifdef _WIN64
+			x64_name_texture(texture->texture, database->system_texture_names[current_texture]);
+#endif
 			database->system_texture_info[current_texture].texture = texture;
 			texture->unread_flag = flags.unread_flag;
 			texture->u_clamped = flags.u_clamped;

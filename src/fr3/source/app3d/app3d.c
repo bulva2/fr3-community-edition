@@ -592,6 +592,9 @@ void scan_application_car_objects_for_view(APPLICATION_RENDER_SETTINGS *render_i
 
 				if (render_info->camera_en && !get_subject_body_visible_with_camera(render_info->camera_en, application_car_objects[count].en))
 					visible_from_camera = 0;
+				/* the mirror looks out of the player's own car */
+				if (render_target == RENDER_TARGET_MIRROR && get_camera_follows_subject(render_info->camera_en, application_car_objects[count].en))
+					visible_from_camera = 0;
 				flags |= (1 << (player * 2 + render_target));
 				if (visible_from_camera)
 				{
@@ -814,7 +817,13 @@ void draw_application_mirror_textures(void)
 			void *texture = get_3d_mirror_texture(player_index);
 
 			if (texture)
+			{
+				float frame = (render_info->y2 - render_info->y1) * 0.04f;
+
+				fill_rectangle((int)(render_info->x1 - frame), (int)(render_info->y1 - frame), (int)(render_info->x2 + frame),
+					(int)(render_info->y2 + frame), sys_col_black);
 				draw_texture_rectangle(render_info->x1, render_info->y1, render_info->x2, render_info->y2, sys_col_white, texture);
+			}
 		}
 	}
 }
@@ -943,6 +952,7 @@ void initialise_application_render_textures(void)
 			break;
 	}
 
+	initialise_3d_mirror_textures(2, 1024, 256);
 	initialise_3d_shadow_textures(4, 256, 256);		/* 128 in the original; from 512 the shadow's corners show */
 	end_3d_render_textures_stub();
 }

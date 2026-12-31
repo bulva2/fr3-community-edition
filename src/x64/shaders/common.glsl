@@ -15,6 +15,8 @@ layout(set = 0, binding = 2, std140) uniform STATE
 	uvec4 modes;			// FLAG_ bits, vertex fog, table fog, alpha function (0: no test)
 	uvec4 sources;			// where diffuse, ambient, specular and emissive come from: 0 material, 1 diffuse, 2 specular
 	uvec4 stages[8];		// colour op and arguments 1, 2, 0; the same for alpha; coordinate index and transform flags; STAGE_ bits
+	vec4 sun;				// the direction to it, as the camera sees it
+	vec4 scales;			// the projection's, x and y
 } st;
 layout(set = 0, binding = 3) uniform sampler2D flat_textures[8];
 layout(set = 0, binding = 4) uniform samplerCube cube_textures[8];
@@ -31,6 +33,7 @@ layout(set = 0, binding = 4) uniform samplerCube cube_textures[8];
 #define FLAG_HAS_SPECULAR 512u
 #define FLAG_HAS_NORMAL 1024u
 #define FLAG_RANGE_FOG 2048u
+#define FLAG_LEAVES 4096u
 #define HAS(flag) ((st.modes.x & (flag)) != 0u)
 
 const float BIG = 3.402823466e+38;

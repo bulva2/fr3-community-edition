@@ -68,7 +68,7 @@ def fix_ir(text):
     for line in text.split('\n'):
         if line.startswith('@'):
             line = re.sub(r'addrspacecast \((ptr (?:@[\w.$]+|getelementptr [^()]*\([^()]*\))) to (ptr addrspace\(27\d\))\)', r'inttoptr (i32 ptrtoint (\1 to i32) to \2)', line)
-        elif 'call' in line and (m := re.search(r'\bcall (.*?)addrspace\((27\d)\) (.*?)(%[\w.]+)\(', line)):
+        elif 'call' in line and (m := re.search(r'\bcall (.*?)(?<!ptr )addrspace\((27\d)\) (.*?)(%[\w.]+)\(', line)):
             number += 1
             lines.append(f'  %call32.{number} = addrspacecast ptr addrspace({m[2]}) {m[4]} to ptr')
             line = f'{line[:m.start()]}call {m[1]}{m[3]}%call32.{number}({line[m.end():]}'
@@ -114,9 +114,12 @@ def main():
     shared = max(p.stat().st_mtime for p in [*(OUT / 'src').rglob('*.h'), build64.MODS / 'x64.h', MODS / 'linux.h', flags])
     ours_shared = max(shared, *(p.stat().st_mtime for p in [*MODS.rglob('*.h'), build64.SHADERS]))
 
+    def object_of(src):
+        return OUT / 'obj' / '_'.join(src.relative_to(src.parent if src.parent in (MODS, build64.MODS) else OUT / 'src').with_suffix('.o').parts)
+
     def compile_c(src):
         ours = src.parent in (MODS, build64.MODS)
-        obj = OUT / 'obj' / '_'.join(src.relative_to(src.parent if ours else OUT / 'src').with_suffix('.o').parts)
+        obj = object_of(src)
         if obj.exists() and obj.stat().st_mtime > max(ours_shared if ours else shared, src.stat().st_mtime):
             return True, ''
         obj.unlink(missing_ok=True)
@@ -139,7 +142,7 @@ def main():
     if any(not ok for ok, _ in results):
         sys.exit(1)
     objects = OUT / 'objects.txt'
-    objects.write_text('\n'.join(p.as_posix() for p in sorted((OUT / 'obj').glob('*.o')) if not p.stem.endswith(tuple('_' + r[:-2] for r in REPLACED))))
+    objects.write_text('\n'.join(sorted(object_of(src).as_posix() for src in sources)))
     r = subprocess.run([ZIG, 'cc', *TARGET, '-no-pie', '-o', OUT / 'fr3_de', f'@{objects}', LIBRARIES / 'libSDL3.so.0', LIBRARIES / 'libvulkan.so.1',
                         *(FFMPEG / 'lib' / f'lib{name}.a' for name in ('avformat', 'avcodec', 'avutil')), '-lm', '-lpthread',
                         '-Wl,--gc-sections', '-Wl,--allow-shlib-undefined', '-Wl,-rpath,$ORIGIN'], capture_output=True, text=True, errors='replace')

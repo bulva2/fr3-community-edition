@@ -142,11 +142,14 @@ def build():
     if header.exists() and header.stat().st_mtime > max(p.stat().st_mtime for p in [*game, *ours, pathlib.Path(__file__)]):
         return
     OUT.mkdir(parents=True, exist_ok=True)
-    common = {name: (OURS / f'{name}.glsl').read_text() for name in ('common', 'vertex', 'pixel')}
+    common = {name: (OURS / f'{name}.glsl').read_text() for name in ('common', 'vertex', 'pixel', 'depth')}
     work = {}
     for number, name in enumerate(('fixed', 'gamma')):  # the number is in place of the hash
         for end in ('vert', 'frag'):
             work[f'{name}.{end}'] = end == 'frag', number, (OURS / f'{name}.{end}').read_text()
+    for number, name in enumerate(('occlusion', 'apply', 'detail')):
+        for multisampled in (0, 1):
+            work[f'{name}{multisampled}.frag'] = True, 2 + number * 2 + multisampled, '#define MULTISAMPLED\n' * multisampled + common['depth'] + (OURS / f'{name}.frag').read_text()
     for path in game:
         words = tokens(path.read_bytes())
         h = fnv(words)
@@ -168,7 +171,7 @@ def build():
     done = parallel(compile_shader, list(work.items()))
     header.write_text('\n'.join(['/* written by tools/x64shaders.py */', *(d[0] for d in done), 'static const struct { unsigned int hash; int pixel; unsigned int size; const unsigned int *code; } shaders[] =',
                                  '{', *(d[1] for d in done), '};', '']))
-    print(f'{len(game)} game shaders ({len(work) - 4} different) and 4 of ours compiled for Vulkan')
+    print(f'{len(game)} game shaders ({len(work) - 10} different) and 10 of ours compiled for Vulkan')
 
 
 if __name__ == '__main__':

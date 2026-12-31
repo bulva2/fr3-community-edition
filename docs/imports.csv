@@ -186,3 +186,7 @@ address,dll,name,ordinal
 0x005417b0,ole32.dll,CoInitializeEx,
 0x005417b6,KERNEL32.dll,CreateMutexA,
 0x005417bc,KERNEL32.dll,OpenMutexA,
+,KERNEL32.dll,MoveFileExA,
+,KERNEL32.dll,HeapAlloc,
+,KERNEL32.dll,HeapFree,
+,KERNEL32.dll,GetProcessHeap,

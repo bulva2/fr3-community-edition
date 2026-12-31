@@ -22,15 +22,15 @@ extern int application_colour_depth;
 static char *window_status_names[] = {"", "window", "fullscreen", "borderless"};
 static char *antialiasing_names[NUMBER_OF_ANTIALIASING_SETTINGS] = {"off", "2x", "4x", "8x", "ssaa"};
 
-#define NUMBER_OF_GRAPHICS_OPTIONS 5
-static char *graphics_option_names[NUMBER_OF_GRAPHICS_OPTIONS] = {"shadows", "reflections", "depth_of_field", "heat_haze", "bloom"};	/* bit 0 first */
+#define NUMBER_OF_GRAPHICS_OPTIONS 8
+static char *graphics_option_names[NUMBER_OF_GRAPHICS_OPTIONS] = {"shadows", "reflections", "depth_of_field", "heat_haze", "bloom", "road_detail", "leaf_detail", "ambient_occlusion"};	/* bit 0 first */
 
 static void write_display_settings(void);
 
 /* After read_registry_settings. */
 void initialise_display_settings(void)
 {
-	char name[16];
+	char name[24];
 	int width;
 	int height;
 	int maximum_frame_rate;
@@ -84,7 +84,7 @@ void initialise_display_settings(void)
 
 			while (fgets(line, sizeof(line), file))
 			{
-				if (sscanf(line, "%15s %15s", name, value) != 2)
+				if (sscanf(line, "%23s %15s", name, value) != 2)
 					continue;
 
 				for (i = 0; i < NUMBER_OF_GRAPHICS_OPTIONS; i++)
@@ -127,15 +127,19 @@ static void write_display_settings(void)
 }
 
 /* Not during a race: the HUD keeps the size of the screen. */
-void change_display_settings(int width, int height, int window_status, int maximum_frame_rate, int antialiasing,
-	int texture_filtering)
+/* The effects (GRAPHICS_OPTION_...) apply from the next start, road detail and leaves at once. */
+void change_display_settings(int width, int height, int window_status, int maximum_frame_rate, 
+	int antialiasing, int texture_filtering, int effects)
 {
-	int new_mode = width != application_settings.width || height != application_settings.height
-		|| window_status != application_settings.window_status || antialiasing != application_settings.antialiasing;
+	int new_mode = width != application_settings.width 
+		|| height != application_settings.height
+		|| window_status != application_settings.window_status 
+		|| antialiasing != application_settings.antialiasing;
 
 	if (!new_mode && maximum_frame_rate == application_settings.maximum_frame_rate
-		&& texture_filtering == application_settings.texture_filtering)
+		&& texture_filtering == application_settings.texture_filtering && effects == graphics_options)
 		return;
+	graphics_options = effects;
 	application_settings.maximum_frame_rate = maximum_frame_rate;
 	application_settings.antialiasing = antialiasing;
 	application_settings.texture_filtering = texture_filtering;

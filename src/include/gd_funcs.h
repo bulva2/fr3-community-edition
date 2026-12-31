@@ -133,6 +133,12 @@ extern void set_driver_profile_pressure_sensitive_button_enabled(int player, int
 extern int get_driver_profile_pressure_sensitive_button_enabled(int player);
 extern void set_driver_profile_automatic_gearbox_enabled(int enabled);
 extern int get_driver_profile_automatic_gearbox_enabled(void);
+/* Traction control and anti-lock brakes: 0 is what profiles had while the game ignored these settings. */
+#define DRIVING_AID_ORIGINAL 0		/* as the car has it */
+#define DRIVING_AID_ON 1
+#define DRIVING_AID_OFF 2
+#define NUMBER_OF_DRIVING_AID_SETTINGS 3
+
 extern void set_driver_profile_traction_control_enabled(int enabled);
 extern int get_driver_profile_traction_control_enabled(void);
 extern void set_driver_profile_anti_lock_brakes_enabled(int enabled);

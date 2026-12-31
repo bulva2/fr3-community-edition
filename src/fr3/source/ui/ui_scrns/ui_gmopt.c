@@ -49,13 +49,14 @@ typedef struct
 	int gears;
 	int camera_shake;
 	int handling;					/* 1 = standard/arcade, 2 = simulation */
-	int tcs;
+	int tcs;						/* DRIVING_AID_... */
 	int abs;
 	int language;					/* index in languages[] */
 } GAME_OPTIONS;
 
 void game_options_screen_notify_function(UI_OBJECT *obj, int arg);
 void game_options_update(void);
+static wchar_t *get_driving_aid_text(int setting);
 void game_options_highlighted_function(UI_OBJECT *obj, int arg);
 void game_options_select_function(UI_OBJECT *obj, int arg);
 void game_options_finish(UI_OBJECT *obj, int arg);
@@ -258,11 +259,11 @@ void game_options_update(void)
 				fn_set_ui_object_text[game_options.values[i]->type](game_options.values[i], text);
 				break;
 			case GAME_OPTION_TCS:
-				safe_swprintf(text, 32, L"%s", get_text(game_options.tcs ? 0x2ba : 0x2b8));
+				safe_swprintf(text, 32, L"%s", get_driving_aid_text(game_options.tcs));
 				fn_set_ui_object_text[game_options.values[i]->type](game_options.values[i], text);
 				break;
 			case GAME_OPTION_ABS:
-				safe_swprintf(text, 32, L"%s", get_text(game_options.abs ? 0x2ba : 0x2b8));
+				safe_swprintf(text, 32, L"%s", get_driving_aid_text(game_options.abs));
 				fn_set_ui_object_text[game_options.values[i]->type](game_options.values[i], text);
 				break;
 			case GAME_OPTION_LANGUAGE:
@@ -287,6 +288,13 @@ void game_options_update(void)
 			fn_set_ui_object_x_start[game_options_right_arrow->type](game_options_right_arrow, x);
 		}
 	}
+}
+
+static wchar_t *get_driving_aid_text(int setting)
+{
+	if (setting == DRIVING_AID_ORIGINAL)
+		return languages[get_language_index(get_current_language())].detail_texts[0];
+	return get_text(setting == DRIVING_AID_ON ? 0x2ba : 0x2b8);
 }
 
 // FUNCTION: 0x4b4dd0
@@ -330,11 +338,11 @@ void game_options_highlighted_function(UI_OBJECT *obj, int arg)
 					play_application_2d_sound_effect(8);
 					break;
 				case GAME_OPTION_TCS:
-					game_options.tcs = !game_options.tcs;
+					game_options.tcs = (game_options.tcs + (*direction == 3 ? 1 : NUMBER_OF_DRIVING_AID_SETTINGS - 1)) % NUMBER_OF_DRIVING_AID_SETTINGS;
 					play_application_2d_sound_effect(8);
 					break;
 				case GAME_OPTION_ABS:
-					game_options.abs = !game_options.abs;
+					game_options.abs = (game_options.abs + (*direction == 3 ? 1 : NUMBER_OF_DRIVING_AID_SETTINGS - 1)) % NUMBER_OF_DRIVING_AID_SETTINGS;
 					play_application_2d_sound_effect(8);
 					break;
 				case GAME_OPTION_LANGUAGE:

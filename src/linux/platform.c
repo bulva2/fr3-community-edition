@@ -37,6 +37,7 @@ typedef struct
 {
 	enum { A_FILE, A_THREAD, ANOTHER } kind;
 	int file;
+	pthread_t thread;
 	char name[1024];
 } OBJECT;
 
@@ -403,8 +404,20 @@ BOOL WINAPI CloseHandle(HANDLE handle)
 		return 0;
 	if (object->kind == A_FILE)
 		close(object->file);
+	if (object->kind == A_THREAD)
+		pthread_detach(object->thread);
 	free(object);
 	return 1;
+}
+
+BOOL WINAPI DeleteFileA(LPCSTR name)
+{
+	return !linux_unlink(name);
+}
+
+BOOL WINAPI MoveFileExA(LPCSTR from, LPCSTR to, DWORD flags)
+{
+	return !linux_rename(from, to);		/* always replaces */
 }
 
 static DWORD file_attributes(const char *path)
@@ -577,7 +590,7 @@ static void *thread_start(void *data)
 	return NULL;
 }
 
-/* ponytail: the stack of a thread that ends is never freed; only the music starts more than one (8 MB of addresses per song) */
+/* ponytail: the stack of a thread that ends is only freed by WaitForSingleObject; of the others only the music starts more than one (8 MB of addresses per song) */
 HANDLE WINAPI CreateThread(void *security, DWORD stack_size, LPTHREAD_START_ROUTINE function, LPVOID data, DWORD flags, DWORD *id)
 {
 	THREAD_START *start = malloc(sizeof(THREAD_START));
@@ -586,8 +599,43 @@ HANDLE WINAPI CreateThread(void *security, DWORD stack_size, LPTHREAD_START_ROUT
 	start->function = function;
 	start->data = data;
 	object->kind = A_THREAD;
-	start_thread(thread_start, start, 1);
+	object->thread = start_thread(thread_start, start, 0);
 	return object;
+}
+
+/* Only for threads, without a time limit: the only use is the thread that saves. */
+DWORD WINAPI WaitForSingleObject(HANDLE handle, DWORD milliseconds)
+{
+	OBJECT *object = handle;
+	pthread_attr_t attributes;
+	void *stack;
+	size_t size;
+
+	if (object->kind != A_THREAD)
+		return 0;
+	pthread_getattr_np(object->thread, &attributes);
+	pthread_attr_getstack(&attributes, &stack, &size);
+	pthread_attr_destroy(&attributes);
+	pthread_join(object->thread, NULL);
+	munmap(stack, size);
+	object->kind = ANOTHER;		/* nothing is left for CloseHandle to detach */
+	return 0;
+}
+
+HANDLE WINAPI GetProcessHeap(void)
+{
+	return NULL;
+}
+
+void *WINAPI HeapAlloc(HANDLE heap, DWORD flags, size_t size)
+{
+	return malloc(size);
+}
+
+BOOL WINAPI HeapFree(HANDLE heap, DWORD flags, void *memory)
+{
+	free(memory);
+	return 1;
 }
 
 DWORD WINAPI GetCurrentThreadId(void)

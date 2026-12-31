@@ -35,8 +35,6 @@ BOOL WINAPI DeleteFileA(LPCSTR lpFileName);
 HANDLE WINAPI GetProcessHeap(void);
 void *WINAPI HeapAlloc(HANDLE hHeap, DWORD dwFlags, size_t dwBytes);
 BOOL WINAPI HeapFree(HANDLE hHeap, DWORD dwFlags, void *lpMem);
-HANDLE WINAPI CreateThread(void *lpThreadAttributes, size_t dwStackSize, DWORD (WINAPI *lpStartAddress)(void *),
-	void *lpParameter, DWORD dwCreationFlags, DWORD *lpThreadId);
 DWORD WINAPI WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds);
 
 #define MOVEFILE_REPLACE_EXISTING 0x00000001

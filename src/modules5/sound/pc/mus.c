@@ -42,14 +42,13 @@ void deinitialise_music_system(void)
 	music_system_active = 0;
 }
 
+/* Only WMA: wma.c's reader and Linux's decoder take nothing else for sure, and a track that doesn't load ends the game. Some copies of the game
+   have every track as WAV too. */
 static int is_supported_music_extension(const char *filename)
 {
 	const char *dot = strrchr(filename, '.');
 
-	if (!dot)
-		return 0;
-	return !stricmp(dot, ".wma") || !stricmp(dot, ".mp3") || !stricmp(dot, ".wav")
-		|| !stricmp(dot, ".ogg") || !stricmp(dot, ".flac") || !stricmp(dot, ".m4a");
+	return dot && !stricmp(dot, ".wma");
 }
 
 // FUNCTION: 0x475680

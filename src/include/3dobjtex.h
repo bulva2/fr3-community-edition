@@ -50,6 +50,7 @@ extern void set_3d_current_specular_texture(TEXTURE *texture);
 extern TEXTURE *get_3d_current_specular_texture(void);
 extern void initialise_3d_environment_map_textures(int number_of_textures, int width, int height);
 extern void set_3d_environment_map_cube_face(int player_index, int face);
+extern void initialise_3d_mirror_textures(int number_of_textures, int width, int height);
 extern void initialise_3d_shadow_textures(int number_of_textures, int width, int height);
 extern void deinitialise_3d_shadow_textures(void);
 extern void begin_3d_render_textures_stub(void);

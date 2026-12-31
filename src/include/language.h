@@ -18,6 +18,8 @@ typedef struct
 	wchar_t *antialiasing_text;
 	wchar_t *filtering_text;		/* "Texture filtering" */
 	wchar_t *window_texts[3];		/* window, full screen, borderless: DISPLAY_... - 1 */
+	wchar_t *effect_texts[7];	/* in the order of the bits GRAPHICS_OPTION_... */
+	wchar_t *detail_texts[2];	/* original, enhanced */
 	char filename[64];				/* e.g. "language\\tlate_en.dat" */
 	char code_buf[16];
 	char font_dir_buf[32];

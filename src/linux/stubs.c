@@ -13,7 +13,7 @@ NOTHING(GetStockObject) NOTHING(GetTextFaceW) NOTHING(GetTextMetricsA) NOTHING(G
 NOTHING(LoadCursorA) NOTHING(LoadIconA) NOTHING(OpenMutexA) NOTHING(RegCloseKey) NOTHING(RegFlushKey) NOTHING(RegisterClassExA) NOTHING(ReleaseDC)
 NOTHING(SelectObject) NOTHING(SendDlgItemMessageA) NOTHING(SetActiveWindow) NOTHING(SetCursor) NOTHING(SetForegroundWindow) NOTHING(SetMenu)
 NOTHING(SetScrollInfo) NOTHING(SetScrollRange) NOTHING(SetThreadPriority) NOTHING(SetUnhandledExceptionFilter) NOTHING(ShowWindow)
-NOTHING(UpdateWindow) NOTHING(WaitForSingleObject) NOTHING(timeBeginPeriod) NOTHING(timeEndPeriod) NOTHING(timeGetDevCaps)
+NOTHING(UpdateWindow) NOTHING(timeBeginPeriod) NOTHING(timeEndPeriod) NOTHING(timeGetDevCaps)
 NOTHING(timeKillEvent) NOTHING(timeSetEvent) NOTHING(CoInitialize) NOTHING(CoInitializeEx)
 
 FAILS(CoCreateInstance) FAILS(mciSendCommandA) FAILS(RegEnumValueA) 

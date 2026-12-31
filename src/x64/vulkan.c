@@ -15,6 +15,7 @@
 #endif
 #include <windows.h>
 #include <d3d9.h>
+#include <math.h>
 #include <stdint.h>
 #include <vulkan/vulkan.h>
 #include <shaders.h>
@@ -25,6 +26,8 @@
 #pragma comment(lib, "user32.lib")
 #endif
 
+#define LEAVES 128					/* the stencil bit of what has holes in its texture: trees, hedges and fences are flat pictures without corners */
+#define TRACK 64					/* and that of the track: what has colours in its vertices. Cars have normals. */
 #define FRAMES 2					/* the processor is at most this many frames ahead */
 #define PAGE 4096
 #define BLOCK_SIZE (32 << 20)
@@ -127,6 +130,8 @@ typedef struct
 	DWORD usage;
 	int target;						/* drawn to by the graphics card: what is locked isn't its picture */
 	int ready;						/* the image has its layout */
+	int holes;						/* parts of the picture are transparent */
+	int leaves;						/* a tree or a bush, by its name */
 	VkImage image;
 	VkImageView view;
 	SPACE space;
@@ -184,6 +189,7 @@ typedef struct
 	float ambient[4], fog_colour[4], texture_factor[4];
 	float fog[4], viewport[4], values[4];
 	unsigned int modes[4], sources[4], stages[STAGES][4];
+	float sun[4], scales[4];
 } STATE;
 
 enum
@@ -199,7 +205,8 @@ enum
 	FLAG_HAS_DIFFUSE = 256,
 	FLAG_HAS_SPECULAR = 512,
 	FLAG_HAS_NORMAL = 1024,
-	FLAG_RANGE_FOG = 2048
+	FLAG_RANGE_FOG = 2048,
+	FLAG_LEAVES = 4096
 };
 
 typedef struct
@@ -230,7 +237,7 @@ static VkDescriptorSetLayout set_layout;
 static VkPipelineLayout pipeline_layout;
 static VkQueryPool queries;
 static unsigned char query_used[NUMBER_OF_QUERIES];
-static VkShaderModule fixed_vertex, fixed_pixel, gamma_vertex, gamma_pixel;
+static VkShaderModule fixed_vertex, fixed_pixel, gamma_vertex, gamma_pixel, occlusion_pixel[2], apply_pixel[2], detail_pixel[2];	/* the second: multisampled */
 static VkFormat depth_stencil_format;
 static PFN_vkCmdPushDescriptorSetKHR push_descriptors;
 
@@ -263,6 +270,9 @@ static int state_changed, vertex_constants_changed, pixel_constants_changed, tex
 static int light_enabled;
 static D3DVIEWPORT9 viewport;
 static SURFACE *target, *depth, *back_buffer, *back_depth;
+static SURFACE *occlusion_buffer;
+static TEXTURE *grain, *leaves;
+static int leaves_lit;
 static SURFACE *bright_buffer;				/* the back buffer with the gamma ramp, in full screen */
 static int screen_changed;					/* the desktop has our resolution */
 static BUFFER *stream, *indices;
@@ -654,6 +664,58 @@ static unsigned int number_of_rows(const TEXTURE *texture, unsigned int level)
 	return texture->format->compressed ? (height + 3) / 4 : height;
 }
 
+/* more than one of 50 pixels of the largest picture */
+static int has_holes(const TEXTURE *texture)
+{
+	const unsigned char *at = texture->memory[0][0];
+	unsigned int count = row_size(texture, 0) * number_of_rows(texture, 0) / texture->format->bytes;
+	unsigned int holes = 0, i, pixel;
+
+	for (i = 0; i < count; i++, at += texture->format->bytes)
+	{
+		switch (texture->format->format)
+		{
+			case D3DFMT_A8R8G8B8:
+				holes += at[3] < 128;
+				break;
+			case D3DFMT_A1R5G5B5:
+				holes += at[1] < 128;
+				break;
+			case D3DFMT_A4R4G4B4:
+				holes += at[1] < 128;
+				break;
+			case D3DFMT_DXT1:		/* the fourth colour of a block with 3 colours */
+				if (*(const unsigned short *)at <= *(const unsigned short *)(at + 2))
+					for (pixel = 0; pixel < 32; pixel += 2)
+						holes += (*(const unsigned int *)(at + 4) >> pixel & 3) == 3;
+
+				break;
+			case D3DFMT_DXT2:
+			case D3DFMT_DXT3:
+				for (pixel = 0; pixel < 16; pixel++)
+					holes += (at[pixel / 2] >> pixel % 2 * 4 & 15) < 8;
+
+				break;
+			case D3DFMT_DXT4:
+			case D3DFMT_DXT5:
+				for (pixel = 0; pixel < 16; pixel++)
+				{
+					int code = *(const unsigned __int64 *)at >> (16 + pixel * 3) & 7;
+					int steps = at[0] > at[1] ? 7 : 5;
+					int alpha = code < 2 ? at[code] : code <= steps ? (at[0] * (steps + 1 - code) + at[1] * (code - 1)) / steps : code == 6 ? 0 : 255;
+
+					holes += alpha < 128;
+				}
+
+				break;
+			default:
+				return 0;
+		}
+	}
+
+	return holes > count * (texture->format->compressed ? 16 : 1) / 50;
+}
+
 /* gives the image its layout and copies what has changed */
 static void prepare_texture(TEXTURE *texture)
 {
@@ -671,6 +733,8 @@ static void prepare_texture(TEXTURE *texture)
 		if (!texture->changed[layer])
 			continue;
 		end_rendering();
+		if (texture->changed[0] & 1)
+			texture->holes = has_holes(texture);
 
 		for (level = 0; level < texture->levels; level++)
 		{
@@ -754,6 +818,8 @@ static VkImageView create_view(TEXTURE *texture, VkImageViewType type, unsigned 
 	if (!attachment)
 		info.components = texture->format->swizzle;
 	info.subresourceRange.aspectMask = aspect_of(texture->format);
+	if (!attachment)		/* a shader reads the depth alone */
+		info.subresourceRange.aspectMask &= ~VK_IMAGE_ASPECT_STENCIL_BIT;
 	info.subresourceRange.baseMipLevel = level;
 	info.subresourceRange.levelCount = levels;
 	info.subresourceRange.baseArrayLayer = layer;
@@ -803,14 +869,14 @@ static TEXTURE *create_texture(unsigned int width, unsigned int height, unsigned
 	if (usage & D3DUSAGE_RENDERTARGET)
 		info.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 	if (usage & D3DUSAGE_DEPTHSTENCIL)
-		info.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-	if (samples > 1)
+		info.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+	else if (samples > 1)
 		info.usage &= ~(VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
 	CHECK(vkCreateImage(device, &info, NULL, &texture->image));
 	vkGetImageMemoryRequirements(device, texture->image, &needs);
 	texture->space = allocate_space(&image_blocks, needs.size, needs.alignment, needs.memoryTypeBits);
 	CHECK(vkBindImageMemory(device, texture->image, texture->space.block->memory, (VkDeviceSize)texture->space.page * PAGE));
-	if (!(usage & D3DUSAGE_DEPTHSTENCIL) && samples == 1)
+	if (usage & D3DUSAGE_DEPTHSTENCIL || samples == 1)
 		texture->view = create_view(texture, layers == 6 ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D, 0, levels, 0, 0);
 	return texture;
 }
@@ -1520,6 +1586,16 @@ static int use_alpha_to_coverage(void)
 		&& ref >= 2 && ref < 254;
 }
 
+/* the pattern takes the place of the last texture, which the track doesn't use */
+static const DWORD pattern_states[14] = {[D3DSAMP_ADDRESSU] = D3DTADDRESS_WRAP, [D3DSAMP_ADDRESSV] = D3DTADDRESS_WRAP, [D3DSAMP_ADDRESSW] = D3DTADDRESS_WRAP,
+	[D3DSAMP_MAGFILTER] = D3DTEXF_LINEAR, [D3DSAMP_MINFILTER] = D3DTEXF_ANISOTROPIC, [D3DSAMP_MIPFILTER] = D3DTEXF_LINEAR, [D3DSAMP_MAXANISOTROPY] = 16};
+
+static int draws_leaves(void)
+{
+	return leaves_lit && textures[0] && textures[0]->leaves && textures[0]->holes && !textures[7] && !pixel_shader
+		&& (layout->flags & (FLAG_HAS_DIFFUSE | FLAG_HAS_NORMAL | FLAG_TRANSFORMED)) == FLAG_HAS_DIFFUSE;
+}
+
 static void fill_state(void)
 {
 	const DWORD *r = render_states;
@@ -1542,6 +1618,8 @@ static void fill_state(void)
 		state.modes[0] |= FLAG_FOG;
 	if (r[D3DRS_RANGEFOGENABLE])
 		state.modes[0] |= FLAG_RANGE_FOG;
+	if (draws_leaves())
+		state.modes[0] |= FLAG_LEAVES;
 	state.modes[1] = r[D3DRS_FOGVERTEXMODE];
 	state.modes[2] = r[D3DRS_FOGTABLEMODE];
 	if (use_alpha_to_coverage())
@@ -1622,6 +1700,12 @@ static void push_state(VkCommandBuffer cmd)
 			images[1][i].imageView = cube ? textures[i]->view : no_texture[1]->view;
 		}
 
+		if (draws_leaves())
+		{
+			images[0][7].sampler = find_sampler(pattern_states);
+			images[0][7].imageView = leaves->view;
+		}
+
 		for (i = 0; i < 2; i++)
 		{
 			memset(&writes[count], 0, sizeof(writes[0]));
@@ -1637,6 +1721,142 @@ static void push_state(VkCommandBuffer cmd)
 	if (count)
 		push_descriptors(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, count, writes);
 	everything_changed = 0;
+}
+
+#define PATTERN_SIZE 512
+#define PATTERN_LEVELS 10
+
+static float pattern[PATTERN_SIZE][PATTERN_SIZE];
+
+/* A picture that repeats, from the pattern: around a half, and always with this contrast. */
+static TEXTURE *create_pattern(float contrast)
+{
+	TEXTURE *texture = create_texture(PATTERN_SIZE, PATTERN_SIZE, PATTERN_LEVELS, 1, 1, 0, D3DFMT_A8R8G8B8);
+	float sum = 0.0f, square = 0.0f, scale;
+	int x, y, level, size;
+
+	for (y = 0; y < PATTERN_SIZE; y++)
+		for (x = 0; x < PATTERN_SIZE; x++)
+			sum += pattern[y][x];
+
+	sum /= PATTERN_SIZE * PATTERN_SIZE;
+
+	for (y = 0; y < PATTERN_SIZE; y++)
+		for (x = 0; x < PATTERN_SIZE; x++)
+		{
+			pattern[y][x] -= sum;
+			square += pattern[y][x] * pattern[y][x];
+		}
+
+	scale = contrast / (float)sqrt(square / (PATTERN_SIZE * PATTERN_SIZE));
+
+	for (level = 0, size = PATTERN_SIZE; level < PATTERN_LEVELS; level++, size /= 2)
+	{
+		D3DLOCKED_RECT locked;
+
+		lock_level(texture, 0, level, &locked, NULL);
+
+		for (y = 0; y < size; y++)
+			for (x = 0; x < size; x++)
+			{
+				int value;
+
+				if (level)
+					pattern[y][x] = (pattern[y * 2][x * 2] + pattern[y * 2][x * 2 + 1] + pattern[y * 2 + 1][x * 2] + pattern[y * 2 + 1][x * 2 + 1]) / 4;
+				value = (int)(127.5f + 255.0f * max(-0.5f, min(0.5f, pattern[y][x] * scale)));
+				((DWORD *)((char *)locked.pBits + y * locked.Pitch))[x] = 0xff000000 | value * 0x10101;
+			}
+
+		unlock_level(texture, 0, level);
+	}
+
+	return texture;
+}
+
+/* Small stones, lit from one side: a square that repeats without a seam, around a half. */
+static TEXTURE *create_grain(void)
+{
+	static const float weights[] = {0.35f, 0.9f, 1.6f};
+	static float height[PATTERN_SIZE][PATTERN_SIZE], layer[PATTERN_SIZE][PATTERN_SIZE], row[PATTERN_SIZE];
+	unsigned int seed = 1, radius;
+	int i, x, y, k, pass;
+
+	memset(height, 0, sizeof(height));
+
+	for (i = 0; i < 3; i++)
+	{
+		radius = 1 << i;
+
+		for (y = 0; y < PATTERN_SIZE; y++)
+			for (x = 0; x < PATTERN_SIZE; x++)
+			{
+				seed = seed * 1664525 + 1013904223;
+				layer[y][x] = (seed >> 16) / 65535.0f - 0.5f;
+			}
+
+		/* twice along each axis: round shapes */
+		for (pass = 0; pass < 4; pass++)
+			for (y = 0; y < PATTERN_SIZE; y++)
+			{
+				for (x = 0; x < PATTERN_SIZE; x++)
+				{
+					row[x] = 0.0f;
+
+					for (k = -(int)radius; k <= (int)radius; k++)
+						row[x] += pass & 1 ? layer[(x + k) & (PATTERN_SIZE - 1)][y] : layer[y][(x + k) & (PATTERN_SIZE - 1)];
+				}
+
+				for (x = 0; x < PATTERN_SIZE; x++)
+					*(pass & 1 ? &layer[x][y] : &layer[y][x]) = row[x] / (2 * radius + 1);
+			}
+
+		for (y = 0; y < PATTERN_SIZE; y++)
+			for (x = 0; x < PATTERN_SIZE; x++)
+				height[y][x] += layer[y][x] * weights[i] * radius;
+	}
+
+	for (y = 0; y < PATTERN_SIZE; y++)
+		for (x = 0; x < PATTERN_SIZE; x++)
+			pattern[y][x] = height[y][x] * 0.5f + height[y][x] - height[(y + 1) & (PATTERN_SIZE - 1)][(x + 1) & (PATTERN_SIZE - 1)];
+
+	return create_pattern(0.16f);
+}
+
+/* Leaves lying over each other, each with its own brightness and turned its own way. */
+static TEXTURE *create_leaves(void)
+{
+	unsigned int seed = 1;
+	int leaf, x, y, i;
+
+	memset(pattern, 0, sizeof(pattern));
+
+	for (leaf = 0; leaf < 1500; leaf++)
+	{
+		float random[5], along_x, along_y;
+
+		for (i = 0; i < 5; i++)
+		{
+			seed = seed * 1664525 + 1013904223;
+			random[i] = (seed >> 16) / 65536.0f;
+		}
+
+		along_x = (float)cos(random[2] * 6.2831853f);
+		along_y = (float)sin(random[2] * 6.2831853f);
+
+		for (y = -24; y <= 24; y++)
+			for (x = -24; x <= 24; x++)
+			{
+				float along = (x * along_x + y * along_y) / (15.0f + 8.0f * random[3]);
+				float across = (y * along_x - x * along_y) / 7.0f;
+				float edge = along * along + (float)fabs(across);		/* pointed at both ends */
+
+				if (edge < 1.0f)
+					pattern[((int)(random[0] * PATTERN_SIZE) + y) & (PATTERN_SIZE - 1)][((int)(random[1] * PATTERN_SIZE) + x) & (PATTERN_SIZE - 1)] =
+						(0.4f + random[4]) * (1.0f - 0.7f * edge * edge) + 0.15f * across;
+			}
+	}
+
+	return create_pattern(0.2f);
 }
 
 static VkStencilOp stencil_operation(DWORD operation)
@@ -1734,6 +1954,16 @@ static VkCommandBuffer prepare_draw(D3DPRIMITIVETYPE type, SLICE vertices, UINT 
 	vkCmdSetStencilCompareMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, r[D3DRS_STENCILMASK]);
 	vkCmdSetStencilWriteMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, r[D3DRS_STENCILWRITEMASK]);
 	vkCmdSetStencilReference(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, r[D3DRS_STENCILREF]);
+	if (!r[D3DRS_STENCILENABLE] && r[D3DRS_ZWRITEENABLE])		/* the game doesn't use the stencil; the ambient occlusion and the road detail do */
+	{
+		int leaves = r[D3DRS_ALPHATESTENABLE] && r[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS && textures[0] && textures[0]->holes;
+		int track = (layout->flags & (FLAG_HAS_DIFFUSE | FLAG_HAS_NORMAL | FLAG_TRANSFORMED)) == FLAG_HAS_DIFFUSE;
+
+		vkCmdSetStencilTestEnable(cmd, VK_TRUE);
+		vkCmdSetStencilOp(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_ALWAYS);
+		vkCmdSetStencilWriteMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, LEAVES | TRACK);
+		vkCmdSetStencilReference(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, (leaves ? LEAVES : 0) | (track ? TRACK : 0));
+	}
 	buffers[0] = vertices.buffer;
 	buffers[1] = constant.buffer;
 	offsets[0] = vertices.offset;
@@ -1947,62 +2177,93 @@ static void update_full_screen(void)
 }
 
 /* the back buffer through the gamma ramp; the last drawing of a frame, so no state is kept */
-static TEXTURE *brighten(void)
+#define BLEND_MULTIPLY_TWICE (1 | VK_BLEND_FACTOR_DST_COLOR << 8 | VK_BLEND_FACTOR_SRC_COLOR << 16 | VK_BLEND_OP_ADD << 24)
+#define BLEND_MULTIPLY (1 | VK_BLEND_FACTOR_ZERO << 8 | VK_BLEND_FACTOR_SRC_COLOR << 16 | VK_BLEND_OP_ADD << 24)
+
+/* Draws a pixel shader over a rectangle of a surface, or over all of it. The blend is a pipeline key's; stencil: only where its bits in the
+   mask are the wanted ones. */
+static void draw_over(SURFACE *to, const VkRect2D *rectangle, VkShaderModule pixel, const VkDescriptorImageInfo *flat, const VkDescriptorImageInfo *other,
+	const float *constants, unsigned int constants_size, unsigned int blend, SURFACE *stencil, int mask, int wanted)
 {
 	static LAYOUT nothing;
 	VkRenderingAttachmentInfo colour = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+	VkRenderingAttachmentInfo z = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
 	VkRenderingInfo info = {VK_STRUCTURE_TYPE_RENDERING_INFO};
-	VkWriteDescriptorSet write = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-	VkDescriptorImageInfo images[STAGES];
+	VkWriteDescriptorSet writes[3] = {0};
+	VkDescriptorBufferInfo buffer = {0};
 	VkCommandBuffer cmd = commands();
-	TEXTURE *from = back_buffer->texture;
 	VkViewport view = {0};
 	PIPELINE_KEY key;
 	SLICE constant = buffer_slice(defaults);
 	VkBuffer buffers[2];
 	VkDeviceSize offsets[2], strides[2] = {0};
-	int i;
+	int count = 0;
 
-	if (!bright_buffer)
-		bright_buffer = create_target(from->width, from->height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8);
-	prepare_texture(bright_buffer->texture);
-	colour.imageView = bright_buffer->view;
+	prepare_texture(to->texture);
+	end_rendering();
+	colour.imageView = to->view;
 	colour.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-	colour.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+	colour.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-	info.renderArea.extent.width = from->width;
-	info.renderArea.extent.height = from->height;
+	info.renderArea.extent.width = to->texture->width;
+	info.renderArea.extent.height = to->texture->height;
+	if (rectangle)
+		info.renderArea = *rectangle;
 	info.layerCount = info.colorAttachmentCount = 1;
 	info.pColorAttachments = &colour;
 	memset(&key, 0, sizeof(key));
+	if (stencil)
+	{
+		z.imageView = stencil->view;
+		z.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+		z.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		z.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
+		info.pDepthAttachment = &z;
+		if (aspect_of(stencil->texture->format) & VK_IMAGE_ASPECT_STENCIL_BIT)
+			info.pStencilAttachment = &z;
+		key.depth_format = vulkan_format(stencil->texture->format);
+	}
 	key.vertex = gamma_vertex;
-	key.pixel = gamma_pixel;
+	key.pixel = pixel;
 	key.layout = &nothing;
 	key.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-	key.write_mask = 15;
-	key.samples = 1;
-	key.colour_format = vulkan_format(bright_buffer->texture->format);
-	view.width = (float)from->width;
-	view.height = (float)from->height;
+	key.blend = blend;
+	key.write_mask = 7;
+	key.samples = to->texture->samples;
+	key.colour_format = vulkan_format(to->texture->format);
+	view.width = (float)to->texture->width;
+	view.height = (float)to->texture->height;
 	view.maxDepth = 1.0f;
-
-	for (i = 0; i < STAGES; i++)
+	writes[count].dstBinding = 3;
+	writes[count++].pImageInfo = flat;
+	if (other)
 	{
-		images[i].sampler = find_sampler(sampler_states[0]);
-		images[i].imageView = from->view;
-		images[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+		writes[count].dstBinding = 4;
+		writes[count++].pImageInfo = other;
 	}
 
-	write.dstBinding = 3;
-	write.descriptorCount = STAGES;
-	write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-	write.pImageInfo = images;
+	writes[0].sType = writes[1].sType = writes[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+	writes[0].descriptorCount = writes[1].descriptorCount = STAGES;
+	writes[0].descriptorType = writes[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+	if (constants)
+	{
+		SLICE slice = frame_memory(sizeof(pixel_constants));
+
+		memcpy(slice.data, constants, constants_size);
+		buffer.buffer = slice.buffer;
+		buffer.offset = slice.offset;
+		buffer.range = sizeof(pixel_constants);
+		writes[count].dstBinding = 1;
+		writes[count].descriptorCount = 1;
+		writes[count].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		writes[count++].pBufferInfo = &buffer;
+	}
 	buffers[0] = buffers[1] = constant.buffer;
 	offsets[0] = offsets[1] = constant.offset;
 	vkCmdBeginRendering(cmd, &info);
 	rendering = 1;
 	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, find_pipeline(&key));
-	push_descriptors(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &write);
+	push_descriptors(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, count, writes);
 	vkCmdBindVertexBuffers2(cmd, 0, 2, buffers, offsets, NULL, strides);
 	vkCmdSetViewport(cmd, 0, 1, &view);
 	vkCmdSetScissor(cmd, 0, 1, &info.renderArea);
@@ -2012,14 +2273,158 @@ static TEXTURE *brighten(void)
 	vkCmdSetDepthWriteEnable(cmd, VK_FALSE);
 	vkCmdSetDepthCompareOp(cmd, VK_COMPARE_OP_ALWAYS);
 	vkCmdSetDepthBias(cmd, 0.0f, 0.0f, 0.0f);
-	vkCmdSetStencilTestEnable(cmd, VK_FALSE);
-	vkCmdSetStencilOp(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_ALWAYS);
-	vkCmdSetStencilCompareMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
+	vkCmdSetStencilTestEnable(cmd, info.pStencilAttachment != NULL);
+	vkCmdSetStencilOp(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_COMPARE_OP_EQUAL);
+	vkCmdSetStencilCompareMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, mask);
 	vkCmdSetStencilWriteMask(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
-	vkCmdSetStencilReference(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
+	vkCmdSetStencilReference(cmd, VK_STENCIL_FACE_FRONT_AND_BACK, wanted);
 	vkCmdDraw(cmd, 3, 1, 0, 0);
 	end_rendering();
+	everything_changed = 1;
+}
+
+static void fill_images(VkDescriptorImageInfo *images, VkImageView view)
+{
+	static const DWORD states[14] = {[D3DSAMP_ADDRESSU] = D3DTADDRESS_CLAMP, [D3DSAMP_ADDRESSV] = D3DTADDRESS_CLAMP, [D3DSAMP_ADDRESSW] = D3DTADDRESS_CLAMP,
+		[D3DSAMP_MAGFILTER] = D3DTEXF_LINEAR, [D3DSAMP_MINFILTER] = D3DTEXF_LINEAR};
+	int i;
+
+	for (i = 0; i < STAGES; i++)
+	{
+		images[i].sampler = find_sampler(states);
+		images[i].imageView = view;
+		images[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+	}
+}
+
+static TEXTURE *brighten(void)
+{
+	VkDescriptorImageInfo images[STAGES];
+	TEXTURE *from = back_buffer->texture;
+
+	if (!bright_buffer)
+		bright_buffer = create_target(from->width, from->height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8);
+	fill_images(images, from->view);
+	draw_over(bright_buffer, NULL, gamma_pixel, images, NULL, NULL, 0, 0, NULL, 0, 0);
 	return bright_buffer->texture;
+}
+
+/* the constants that depth.glsl reads */
+static void fill_projection(float (*constants)[4], float x_scale, float y_scale, float a, float b)
+{
+	constants[0][0] = x_scale;
+	constants[0][1] = y_scale;
+	constants[0][2] = viewport.MinZ + (viewport.MaxZ - viewport.MinZ) * a;
+	constants[0][3] = (viewport.MaxZ - viewport.MinZ) * b;
+	constants[1][0] = (float)viewport.X;
+	constants[1][1] = (float)viewport.Y;
+	constants[1][2] = (float)viewport.Width;
+	constants[1][3] = (float)viewport.Height;
+}
+
+/* Darkens what is drawn so far where little light gets in: between cars and the road, in corners. The projection is of the current target:
+   its x and y scales, and depth = a + b / distance. */
+void x64_draw_ambient_occlusion(float x_scale, float y_scale, float a, float b)
+{
+	float constants[3][4] = {0};
+	VkDescriptorImageInfo flat[STAGES], other[STAGES];
+	VkRect2D rectangle;
+	int multisampled, scale;
+	unsigned int width, height;
+
+	EnterCriticalSection(&lock);
+	if (depth && target->texture->samples == depth->texture->samples)
+	{
+		multisampled = depth->texture->samples > 1;
+		scale = target->texture->width > back_buffer->texture->width ? 2 : 1;		/* supersampled: the occlusion isn't */
+		width = (target->texture->width + scale - 1) / scale;
+		height = (target->texture->height + scale - 1) / scale;
+		if (occlusion_buffer && (occlusion_buffer->texture->width != width || occlusion_buffer->texture->height != height))
+		{
+			release_surface(occlusion_buffer);
+			occlusion_buffer = NULL;
+		}
+		if (!occlusion_buffer)
+			occlusion_buffer = create_target(width, height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8);
+		prepare_texture(depth->texture);
+		prepare_texture(occlusion_buffer->texture);
+		fill_projection(constants, x_scale, y_scale, a, b);
+		constants[2][0] = (float)scale;
+		fill_images(flat, multisampled ? no_texture[0]->view : depth->texture->view);
+		fill_images(other, multisampled ? depth->texture->view : no_texture[1]->view);
+		rectangle.offset.x = viewport.X / scale;
+		rectangle.offset.y = viewport.Y / scale;
+		rectangle.extent.width = min((viewport.Width + scale - 1) / scale, width - rectangle.offset.x);
+		rectangle.extent.height = min((viewport.Height + scale - 1) / scale, height - rectangle.offset.y);
+		draw_over(occlusion_buffer, &rectangle, occlusion_pixel[multisampled], flat, other, constants[0], sizeof(constants), 0, NULL, 0, 0);
+		flat[1].imageView = occlusion_buffer->texture->view;
+		rectangle.offset.x = viewport.X;
+		rectangle.offset.y = viewport.Y;
+		rectangle.extent.width = min(viewport.Width, target->texture->width - viewport.X);
+		rectangle.extent.height = min(viewport.Height, target->texture->height - viewport.Y);
+		draw_over(target, &rectangle, apply_pixel[multisampled], flat, other, constants[0], sizeof(constants), BLEND_MULTIPLY, depth, LEAVES, 0);
+	}
+	LeaveCriticalSection(&lock);
+}
+
+/* Whether trees and bushes get finer leaves, depth and the sun shining through, in what is drawn from now on. The sun: the direction to it,
+   as the camera sees it; the scales as below. */
+void x64_set_leaves(int lit, float x_scale, float y_scale, const float *sun)
+{
+	EnterCriticalSection(&lock);
+	if (lit && !leaves)
+	{
+		leaves = create_leaves();
+		prepare_texture(leaves);
+	}
+	leaves_lit = lit;
+	memcpy(state.sun, sun, 3 * sizeof(float));
+	state.scales[0] = x_scale;
+	state.scales[1] = y_scale;
+	state_changed = textures_changed = 1;
+	LeaveCriticalSection(&lock);
+}
+
+/* The game's name for a texture: the only thing that tells a tree from a fence. */
+void x64_name_texture(void *texture, const char *name)
+{
+	static const char *names[] = {"TREE", "BUSH", "HEDGE", "PALM", "PINE", "BRANCH", "LEAF", "LEAVES", "FERN", "BANANA", "PLANT", "BAYA", "SHRUB", "KLIMOP", "SABAL", "NEWSAP"};
+	int i;
+
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+		if (strstr(name, names[i]))
+			((TEXTURE *)texture)->leaves = 1;
+}
+
+/* Fine grain on the track near the camera. The projection as above; camera: its three axes and its position in the world. */
+void x64_draw_road_detail(float x_scale, float y_scale, float a, float b, const float *camera)
+{
+	float constants[7][4] = {0};
+	VkDescriptorImageInfo flat[STAGES], other[STAGES];
+	VkRect2D rectangle;
+	int multisampled;
+
+	EnterCriticalSection(&lock);
+	if (depth && target->texture->samples == depth->texture->samples)
+	{
+		multisampled = depth->texture->samples > 1;
+		if (!grain)
+			grain = create_grain();
+		prepare_texture(grain);
+		prepare_texture(depth->texture);
+		fill_projection(constants, x_scale, y_scale, a, b);
+		memcpy(constants[3], camera, 16 * sizeof(float));
+		fill_images(flat, multisampled ? no_texture[0]->view : depth->texture->view);
+		fill_images(other, multisampled ? depth->texture->view : no_texture[1]->view);
+		flat[1].imageView = grain->view;
+		flat[1].sampler = find_sampler(pattern_states);
+		rectangle.offset.x = viewport.X;
+		rectangle.offset.y = viewport.Y;
+		rectangle.extent.width = min(viewport.Width, target->texture->width - viewport.X);
+		rectangle.extent.height = min(viewport.Height, target->texture->height - viewport.Y);
+		draw_over(target, &rectangle, detail_pixel[multisampled], flat, other, constants[0], sizeof(constants), BLEND_MULTIPLY_TWICE, depth, LEAVES | TRACK, TRACK);
+	}
+	LeaveCriticalSection(&lock);
 }
 
 static HRESULT STDMETHODCALLTYPE device_present(IDirect3DDevice9 *self, const RECT *from, const RECT *to, HWND other, const RGNDATA *region)
@@ -2201,6 +2606,8 @@ static HRESULT STDMETHODCALLTYPE device_reset(IDirect3DDevice9 *self, D3DPRESENT
 	release_surface(back_depth);
 	release_surface(bright_buffer);
 	bright_buffer = NULL;
+	release_surface(occlusion_buffer);
+	occlusion_buffer = NULL;
 	finish_everything();
 	present = *parameters;
 	set_default_states();
@@ -2771,6 +3178,13 @@ static void create_device(void)
 	fixed_pixel = create_module(0, 1);
 	gamma_vertex = create_module(1, 0);
 	gamma_pixel = create_module(1, 1);
+
+	for (i = 0; i < 2; i++)
+	{
+		occlusion_pixel[i] = create_module(2 + i, 1);
+		apply_pixel[i] = create_module(4 + i, 1);
+		detail_pixel[i] = create_module(6 + i, 1);
+	}
 }
 
 static void create_defaults(void)
