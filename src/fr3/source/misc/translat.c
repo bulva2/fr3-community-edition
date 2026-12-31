@@ -14,36 +14,17 @@
 #include <gamefile.h>
 
 #define TRANSLATION_MEMORY_POOL 69
-#define NUMBER_OF_LANGUAGES 9
 #define NUMBER_OF_TEXT_TYPES 1649
-#define LANGUAGE_DATABASE_SIZE 0xc400
+#define LANGUAGE_DATABASE_INITIAL_SIZE 0x20000
 #define MAX_TEXT_LENGTH 0x2000
-
-typedef struct language_filename_info
-{
-	int language;
-	char *filename;
-} language_filename_info;
 
 static void initialise_language_file(void);
 void set_current_language(int language);
 int get_current_language(void);
 char *get_current_language_filename(int language_index);
 
-static language_filename_info language_filename_table[] =
-{
-	{0, "language\\tlate_en.dat"},
-	{1, "language\\tlate_us.dat"},
-	{2, "language\\tlate_fr.dat"},
-	{3, "language\\tlate_gr.dat"},
-	{4, "language\\tlate_it.dat"},
-	{5, "language\\tlate_sp.dat"},
-	{6, "language\\tlate_jp.dat"},
-	{7, "language\\tlate_cz.dat"},
-	{8, "language\\tlate_ru.dat"},
-	{-1, ""},
-};
 static wchar_t *language_database = 0;
+static int language_database_capacity = 0;
 static volatile int language_database_initialised = 0;
 extern wchar_t *text_enum_names[NUMBER_OF_TEXT_TYPES];
 
@@ -55,23 +36,38 @@ static wchar_t *text_array[NUMBER_OF_TEXT_TYPES];
 // FUNCTION: 0x4f9660
 void allocate_language_database(void)
 {
+	language_database_capacity = LANGUAGE_DATABASE_INITIAL_SIZE;
 	language_database = safe_malloc_aligned_memory(get_game_memory_pool(TRANSLATION_MEMORY_POOL),
-		LANGUAGE_DATABASE_SIZE * sizeof(wchar_t), 0);
+		language_database_capacity * sizeof(wchar_t), 0);
 }
 
 // FUNCTION: 0x4f9680
 void free_language_database(void)
 {
-	safe_free(get_game_memory_pool(TRANSLATION_MEMORY_POOL), language_database);
+	if (language_database)
+		safe_free(get_game_memory_pool(TRANSLATION_MEMORY_POOL), language_database);
 	language_database = 0;
+	language_database_capacity = 0;
 }
 
 // FUNCTION: 0x4f96a0
 void initialise_language_database(int language)
 {
+	int found = 0;
+	int i;
+
+	scan_available_languages();
 	set_ui_system_text_array(text_array, text_enum_names, NUMBER_OF_TEXT_TYPES);
 	set_current_language(language);
-	if (get_current_language() < 0 || get_current_language() >= NUMBER_OF_LANGUAGES)
+	for (i = 0; i < number_of_selectable_languages; i++)
+	{
+		if (languages[i].language == get_current_language())
+		{
+			found = 1;
+			break;
+		}
+	}
+	if (!found)
 		set_current_language(initialise_language());
 	initialise_language_file();
 	language_database_initialised = 1;
@@ -95,8 +91,20 @@ static void initialise_language_file(void)
 	{
 		wchar_t *database;
 		int used;
+		int needed = file_ptr.file->length + 0x4000;
 
-		memset(language_database, 0, LANGUAGE_DATABASE_SIZE * sizeof(wchar_t));
+		if (needed < LANGUAGE_DATABASE_INITIAL_SIZE)
+			needed = LANGUAGE_DATABASE_INITIAL_SIZE;
+		if (needed > language_database_capacity)
+		{
+			if (language_database)
+				safe_free(get_game_memory_pool(TRANSLATION_MEMORY_POOL), language_database);
+			language_database_capacity = needed;
+			language_database = safe_malloc_aligned_memory(get_game_memory_pool(TRANSLATION_MEMORY_POOL),
+				language_database_capacity * sizeof(wchar_t), 0);
+		}
+
+		memset(language_database, 0, language_database_capacity * sizeof(wchar_t));
 		used = 0;
 		database = language_database;
 
@@ -111,10 +119,24 @@ static void initialise_language_file(void)
 			length = get_next_unicode_file_string(text, MAX_TEXT_LENGTH, &file_ptr, 0);
 			if (length <= 0)
 				break;
-			if (!(length + used < LANGUAGE_DATABASE_SIZE))
+			if (!(length + used < language_database_capacity))
 			{
-#line 306 "\fr3\source\misc\translat.c"
-				set_error_location(__FILE__, __LINE__, 0); error_printf("Language Database Exceeded Size %d", LANGUAGE_DATABASE_SIZE);
+				int new_cap = language_database_capacity * 2 + length;
+				wchar_t *new_db = safe_malloc_aligned_memory(get_game_memory_pool(TRANSLATION_MEMORY_POOL),
+					new_cap * sizeof(wchar_t), 0);
+				int j;
+
+				memset(new_db, 0, new_cap * sizeof(wchar_t));
+				memcpy(new_db, language_database, used * sizeof(wchar_t));
+				for (j = 0; j < NUMBER_OF_TEXT_TYPES; j++)
+				{
+					if (text_array[j])
+						text_array[j] = new_db + (text_array[j] - language_database);
+				}
+				safe_free(get_game_memory_pool(TRANSLATION_MEMORY_POOL), language_database);
+				language_database = new_db;
+				language_database_capacity = new_cap;
+				database = language_database + used;
 			}
 			safe_wcscpy(database, length, text);
 			text_array[type] = database;
@@ -160,20 +182,9 @@ wchar_t *get_text(int type)
 // FUNCTION: 0x4f9910
 char *get_current_language_filename(int language_index)
 {
-	int i = 0;
+	int idx = get_language_index(language_index);
 
-	while (language_filename_table[i].language != language_index)
-	{
-		if (language_filename_table[i].language == -1)
-		{
-#line 397 "\fr3\source\misc\translat.c"
-			set_error_location(__FILE__, __LINE__, 0); error_printf("Unable to find language filename for index %d", language_index);
-		}
-		else
-			i++;
-	}
-
-	return language_filename_table[i].filename;
+	return languages[idx].filename;
 }
 
 // FUNCTION: 0x4f9970

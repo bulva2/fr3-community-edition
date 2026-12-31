@@ -23,7 +23,7 @@
 #include <mus.h>
 #include <speech.h>
 
-#define MAX_CHANNELS 16
+#define MAX_CHANNELS 128
 #define MAX_PLAYING_INSTANCES 512
 #define SPEED_OF_SOUND 340.0f
 

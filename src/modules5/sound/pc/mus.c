@@ -1,6 +1,7 @@
 /* \modules5\sound\pc\mus.c: the music. Banks of WMA tracks, listed in an .MPC file and played by wma.c. */
 
 #include <string.h>
+#include <windows.h>
 #include <memalloc.h>
 #include <safestr.h>
 #include <files.h>
@@ -41,45 +42,70 @@ void deinitialise_music_system(void)
 	music_system_active = 0;
 }
 
+static int is_supported_music_extension(const char *filename)
+{
+	const char *dot = strrchr(filename, '.');
+
+	if (!dot)
+		return 0;
+	return !stricmp(dot, ".wma") || !stricmp(dot, ".mp3") || !stricmp(dot, ".wav")
+		|| !stricmp(dot, ".ogg") || !stricmp(dot, ".flac") || !stricmp(dot, ".m4a");
+}
+
 // FUNCTION: 0x475680
 SOUND_BANK load_music_bank_file(char *directory, char *name)
 {
-	char filename[SOUND_FILENAME_LENGTH];
-	char track_name[SOUND_NAME_LENGTH];
-	int number_of_tracks;
-	FILE *fp;
+	char pattern[SOUND_FILENAME_LENGTH];
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	int number_of_tracks = 0;
 	SOUND_BANK bank;
-	int loop;
 
 	if (!music_system_active)
 		return invalid_sound_bank;
-	safe_sprintf(filename, sizeof(filename), "%s\\%s.MPC", directory, name);
-	fp = safe_fopen(filename, "rb");
-	if (!fp)
+
+	safe_sprintf(pattern, sizeof(pattern), "%s\\*.*", directory);
+	h = FindFirstFileA(pattern, &fd);
+	if (h != INVALID_HANDLE_VALUE)
 	{
-#line 157 "\modules5\sound\pc\mus.c"
-		set_error_location(__FILE__, __LINE__, 0);
-		error_printf("File not found: %s", filename);
+		do
+		{
+			if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && is_supported_music_extension(fd.cFileName))
+				number_of_tracks++;
+		} while (FindNextFileA(h, &fd));
+		FindClose(h);
 	}
-	safe_fread(&number_of_tracks, sizeof(number_of_tracks), 1, fp);
+
 	if (number_of_tracks <= 0)
-	{
-#line 164 "\modules5\sound\pc\mus.c"
-		set_error_location(__FILE__, __LINE__, 0);
-		error_printf("Music Bank %s\\%s Contains No Tracks", directory, name);
-	}
+		return invalid_sound_bank;
+
 	bank = create_music_bank(number_of_tracks);
-
-	for (loop = 0; loop < number_of_tracks; loop++)
+	h = FindFirstFileA(pattern, &fd);
+	if (h != INVALID_HANDLE_VALUE)
 	{
-		SOUND_MUSIC *track = add_music_to_bank(bank);
+		int added = 0;
 
-		safe_fread(track_name, sizeof(track_name), 1, fp);
-		safe_strcpy(track->name, sizeof(track->name), track_name);
-		safe_sprintf(track->filename, sizeof(track->filename), "%s\\%s.WMA", directory, track_name);
+		do
+		{
+			if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && is_supported_music_extension(fd.cFileName) && added < number_of_tracks)
+			{
+				SOUND_MUSIC *track = add_music_to_bank(bank);
+				char stem[SOUND_NAME_LENGTH];
+				const char *dot = strrchr(fd.cFileName, '.');
+				size_t stem_len = dot ? (size_t)(dot - fd.cFileName) : strlen(fd.cFileName);
+
+				if (stem_len >= sizeof(stem))
+					stem_len = sizeof(stem) - 1;
+				memcpy(stem, fd.cFileName, stem_len);
+				stem[stem_len] = '\0';
+				safe_strcpy(track->name, sizeof(track->name), stem);
+				safe_sprintf(track->filename, sizeof(track->filename), "%s\\%s", directory, fd.cFileName);
+				added++;
+			}
+		} while (FindNextFileA(h, &fd));
+		FindClose(h);
 	}
 
-	safe_fclose(fp);
 	return bank;
 }
 

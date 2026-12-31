@@ -137,12 +137,8 @@ char *get_speech_language_name(int language)
 	while (speech_languages[loop].language != language)
 	{
 		if (speech_languages[loop].language == -1)
-		{
-#line 153 "\fr3\source\appsound\as_spch.c"
-			set_error_location(__FILE__, __LINE__, 0); error_printf("TRANSLAT: Unable to find speech filename for language index %d", language);
-		}
-		else
-			loop++;
+			return "english";
+		loop++;
 	}
 
 	return speech_languages[loop].name;

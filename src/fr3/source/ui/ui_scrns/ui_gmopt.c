@@ -266,9 +266,12 @@ void game_options_update(void)
 				fn_set_ui_object_text[game_options.values[i]->type](game_options.values[i], text);
 				break;
 			case GAME_OPTION_LANGUAGE:
-				fn_set_ui_object_text[game_options.values[i]->type](game_options.values[i],
-					get_text(languages[game_options.language].name));
+			{
+				LANGUAGE *lang = &languages[game_options.language];
+
+				fn_set_ui_object_text[game_options.values[i]->type](game_options.values[i], lang->display_name);
 				break;
+			}
 			default:
 #line 336 "\fr3\source\ui\ui_scrns\ui_gmopt.c"
 				set_error_location(__FILE__, __LINE__, 0);
@@ -339,11 +342,14 @@ void game_options_highlighted_function(UI_OBJECT *obj, int arg)
 					int old = game_options.language;
 					char directory[32];
 
-					do		/* past those this copy has no fonts for */
+					if (number_of_selectable_languages > 0)
 					{
-						game_options.language += *direction == 3 ? 1 : NUMBER_OF_SELECTABLE_LANGUAGES - 1;
-						game_options.language %= NUMBER_OF_SELECTABLE_LANGUAGES;
-					} while (game_options.language != old && !get_font_directory(&languages[game_options.language], directory, sizeof(directory)));
+						do		/* past those this copy has no fonts for */
+						{
+							game_options.language += *direction == 3 ? 1 : number_of_selectable_languages - 1;
+							game_options.language %= number_of_selectable_languages;
+						} while (game_options.language != old && !get_font_directory(&languages[game_options.language], directory, sizeof(directory)));
+					}
 
 					play_application_2d_sound_effect(8);
 					break;

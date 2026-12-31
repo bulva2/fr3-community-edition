@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <gd_funcs.h>
 
-#define MUSIC_PLAYLIST_SIZE 16
+#define MUSIC_PLAYLIST_SIZE 256
 #define MUSIC_GROUP_FRONTEND 2
 #define MUSIC_GROUP_INGAME 4
 #define MUSIC_GROUP_ALL -1
