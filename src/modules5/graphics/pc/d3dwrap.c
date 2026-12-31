@@ -537,7 +537,7 @@ int get_d3d_render_target(void *surface, void *zbuffer)
 // FUNCTION: 0x41e310
 int create_d3d_cube_texture(int size, int levels, int usage, int format, int pool, void *texture)
 {
-	return d3d.device->lpVtbl->CreateCubeTexture(d3d.device, size, 0, usage, format, pool, texture, NULL) >= 0;
+	return d3d.device->lpVtbl->CreateCubeTexture(d3d.device, size, levels, usage, format, pool, texture, NULL) >= 0;
 }
 
 // FUNCTION: 0x41e350

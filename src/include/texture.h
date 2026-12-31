@@ -34,7 +34,7 @@ typedef struct TEXTURE_STRUCT
 	struct D3D_TEXTURE *texture;
 	struct D3D_TEXTURE *surface;
 	struct D3D_TEXTURE *zbuffer;
-	struct D3D_TEXTURE *cube_texture;
+	struct D3D_CUBE_TEXTURE *cube_texture;
 	int lock_level;
 	int recreate;
 	union

@@ -18,7 +18,16 @@ void restore_texture_screen(SCREEN *screen)
 	int depth_format;
 	long result;
 
-	if (!create_d3d_texture(screen->width, screen->height, 0, 1, screen->format, 0, &screen->texture))
+	if (screen->cube_map)
+	{
+		if (!create_d3d_cube_texture(screen->width, 1, 1, screen->format, 0, &screen->cube_texture))
+		{
+#line 31 "\modules5\graphics\pc\textscrn.c"
+			set_error_location(__FILE__, __LINE__, 0);
+			error_printf("Unable to recreate cubemap texture: (%d)", screen->width);
+		}
+	}
+	else if (!create_d3d_texture(screen->width, screen->height, 0, 1, screen->format, 0, &screen->texture))
 	{
 #line 31 "\modules5\graphics\pc\textscrn.c"
 		set_error_location(__FILE__, __LINE__, 0);
@@ -42,7 +51,10 @@ void restore_texture_screen(SCREEN *screen)
 		set_error_location(__FILE__, __LINE__, 0);
 		error_printf("Unable to recreate zbuffer");
 	}
-	result = screen->texture->lpVtbl->GetSurfaceLevel(screen->texture, 0, &screen->surface);
+	if (screen->cube_map)
+		result = screen->cube_texture->lpVtbl->GetCubeMapSurface(screen->cube_texture, 0, 0, &screen->surface);
+	else
+		result = screen->texture->lpVtbl->GetSurfaceLevel(screen->texture, 0, &screen->surface);
 	if (result < 0)
 	{
 #line 73 "\modules5\graphics\pc\textscrn.c"
@@ -175,8 +187,7 @@ void initialise_cube_map_texture_screen(SCREEN *screen, int size, int format_ind
 		set_error_location(__FILE__, __LINE__, 0);
 		error_printf("Unable to create zbuffer");
 	}
-	/* Razorworks: the cube map's surface is taken from the 2D texture field */
-	result = screen->texture->lpVtbl->GetSurfaceLevel(screen->texture, 0, &screen->surface);
+	result = screen->cube_texture->lpVtbl->GetCubeMapSurface(screen->cube_texture, 0, 0, &screen->surface);
 	if (result < 0)
 	{
 #line 324 "\modules5\graphics\pc\textscrn.c"

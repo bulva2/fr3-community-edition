@@ -11,6 +11,7 @@ extern void initialise_screens(void);
 extern SCREEN *get_free_screen(void);
 extern SCREEN *create_texture_screen(int width, int height, int format_index, int levels);
 extern SCREEN *create_render_target_screen(int width, int height, int format_index);
+extern SCREEN *create_cube_render_target_screen(int size, int format_index);
 extern int destroy_screen(SCREEN *screen);
 extern int get_screen_bytes_per_pixel(SCREEN *screen);
 extern int lock_screen(SCREEN *screen, int level);

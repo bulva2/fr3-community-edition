@@ -150,7 +150,26 @@ SCREEN *create_render_target_screen(int width, int height, int format_index)
 	screen->pitch = 0;
 	screen->loaded = 1;
 	screen->data = NULL;
+	screen->cube_map = 0;
 	initialise_texture_screen(screen, width, height, format_index, 1, 1);
+	return screen;
+}
+
+SCREEN *create_cube_render_target_screen(int size, int format_index)
+{
+	SCREEN *screen = get_free_screen();
+
+	screen->width = size;
+	screen->height = size;
+	screen->locked = 0;
+	screen->flag_2 = 0;
+	screen->pitch = 0;
+	screen->loaded = 1;
+	screen->data = NULL;
+	screen->texture = NULL;
+	screen->cube_texture = NULL;
+	screen->cube_map = 1;
+	initialise_cube_map_texture_screen(screen, size, format_index, 1, 1);
 	return screen;
 }
 
@@ -368,6 +387,11 @@ int destroy_screen(SCREEN *screen)
 			{
 				release_d3d_texture(screen->texture);
 				screen->texture = NULL;
+			}
+			if (screen->cube_texture)
+			{
+				release_d3d_texture((D3D_TEXTURE *)screen->cube_texture);
+				screen->cube_texture = NULL;
 			}
 			if (screen->zbuffer)
 			{
@@ -904,7 +928,17 @@ void release_render_target_screens(void)
 	{
 		if (screens_array[i].loaded && screens_array[i].render_target)
 		{
-			release_d3d_texture(screens_array[i].texture);
+			if (screens_array[i].cube_map)
+			{
+				if (screens_array[i].cube_texture)
+					release_d3d_texture((D3D_TEXTURE *)screens_array[i].cube_texture);
+				screens_array[i].cube_texture = NULL;
+			}
+			else if (screens_array[i].texture)
+			{
+				release_d3d_texture(screens_array[i].texture);
+				screens_array[i].texture = NULL;
+			}
 			release_d3d_surface(screens_array[i].surface);
 			release_d3d_surface(screens_array[i].zbuffer);
 			screens_array[i].recreate = 1;

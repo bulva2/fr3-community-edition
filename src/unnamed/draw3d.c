@@ -72,6 +72,7 @@ extern void *main_3d_env;
 VISIBLE_SECTOR visible_sectors[MAX_VISIBLE_SECTORS];
 int number_of_visible_sectors;
 
+void draw_application_cubemap_reflections(void);
 void draw_application_horizon_objects(void);
 void assign_application_car_shadows(void);
 void draw_application_track_sectors(void);
@@ -145,6 +146,7 @@ void draw_application_3d_scene(void)
 		update_track_animated_objects(1, &application_render_setting_table[0][RENDER_TARGET_MAIN].vp.position);
 	update_application_3d_scene();
 	draw_application_create_car_lists();
+	draw_application_cubemap_reflections();
 	draw_application_horizon_objects();
 	assign_application_car_shadows();
 	draw_application_track_sectors();
@@ -189,6 +191,141 @@ void draw_application_3d_object_instance(void *instance)
 	}
 }
 
+void draw_application_cubemap_reflections(void)
+{
+	/* Left-handed D3D9/Vulkan cubemap face bases (+X, -X, +Y, -Y, +Z, -Z):
+	   row 0 = xv (+s right), row 1 = yv (-t up), row 2 = zv (look direction). */
+	static const float face_axes[6][9] =
+	{
+		{  0.0f,  0.0f, -1.0f,   0.0f,  1.0f,  0.0f,   1.0f,  0.0f,  0.0f }, /* +X */
+		{  0.0f,  0.0f,  1.0f,   0.0f,  1.0f,  0.0f,  -1.0f,  0.0f,  0.0f }, /* -X */
+		{  1.0f,  0.0f,  0.0f,   0.0f,  0.0f, -1.0f,   0.0f,  1.0f,  0.0f }, /* +Y */
+		{  1.0f,  0.0f,  0.0f,   0.0f,  0.0f,  1.0f,   0.0f, -1.0f,  0.0f }, /* -Y */
+		{  1.0f,  0.0f,  0.0f,   0.0f,  1.0f,  0.0f,   0.0f,  0.0f,  1.0f }, /* +Z */
+		{ -1.0f,  0.0f,  0.0f,   0.0f,  1.0f,  0.0f,   0.0f,  0.0f, -1.0f }  /* -Z */
+	};
+	static VISIBLE_SECTOR cubemap_sectors[256];
+	void *saved_texture = get_3d_current_specular_texture();
+	RGB_COLOUR colour = get_track_fog_colour();
+	float fog = (float)colour.a * (1.0f / 255.0f);
+	float horizon_fog_end;
+	float track_fog_end;
+	float bias = -1.0f;
+	int player_index;
+
+	if (fog == 0.0f)
+		fog = 1.0f;
+	if (get_track_pc_full_fog_flag())
+	{
+		horizon_fog_end = get_track_fog_end();
+		track_fog_end = get_track_fog_end();
+	}
+	else
+	{
+		if (OBJECT_3D_ID_VALID(get_track_horizon_id()))
+			horizon_fog_end = get_object_3d_radius(get_track_horizon_id()) / fog;
+		else
+			horizon_fog_end = 4000.0f / fog;
+		track_fog_end = 1000.0f / fog;
+	}
+	set_3d_current_specular_texture(0);
+	set_d3d_sampler_state_without_flush(0, 8, *(unsigned int *)&bias);
+
+	for (player_index = 0; player_index < MAX_PLAYERS; player_index++)
+	{
+		APPLICATION_RENDER_SETTINGS *render_info = &application_render_setting_table[player_index][RENDER_TARGET_ENVMAP];
+		TEXTURE *env_tex;
+		VIEWPOINT saved_vp;
+		float saved_width_angle;
+		float saved_height_angle;
+		float saved_distance_factor;
+		VECTOR center;
+		int face;
+
+		if (!render_info->valid || !render_info->drawable || !render_info->texture)
+			continue;
+		env_tex = (TEXTURE *)render_info->texture;
+		if (!env_tex->cube_map)
+			continue;
+
+		saved_vp = render_info->vp;
+		saved_width_angle = render_info->width_view_angle;
+		saved_height_angle = render_info->height_view_angle;
+		saved_distance_factor = render_info->distance_factor;
+
+		if (render_info->target_vp)
+			center = render_info->target_vp->position;
+		else
+			center = render_info->vp.position;
+		center.y += 1.0f;
+		center.w = 1.0f;
+
+		render_info->width_view_angle = (float)(PI * 0.5);
+		render_info->height_view_angle = (float)(PI * 0.5);
+		render_info->distance_factor = 1.0f;
+
+		for (face = 0; face < 6; face++)
+		{
+			const float *a = face_axes[face];
+
+			set_3d_environment_map_cube_face(player_index, face);
+			render_info->vp.xv.x = a[0]; render_info->vp.xv.y = a[1]; render_info->vp.xv.z = a[2]; render_info->vp.xv.w = 0.0f;
+			render_info->vp.yv.x = a[3]; render_info->vp.yv.y = a[4]; render_info->vp.yv.z = a[5]; render_info->vp.yv.w = 0.0f;
+			render_info->vp.zv.x = a[6]; render_info->vp.zv.y = a[7]; render_info->vp.zv.z = a[8]; render_info->vp.zv.w = 0.0f;
+			render_info->vp.position = center;
+
+			set_current_3d_render_list(render_info->render_list);
+			set_current_3d_flare_list(render_info->flare_list);
+
+			/* Pass 1: Sky / Horizon */
+			set_3d_fog_distances(main_3d_env, get_track_fog_start(), horizon_fog_end);
+			set_application_3d_environment_settings(render_info, 4);
+			begin_application_render_target(render_info, 1, 0, 1);
+			if (begin_rendering_system())
+			{
+				if (OBJECT_3D_ID_VALID(get_track_horizon_id()))
+					draw_3d_horizon_object(get_track_horizon_id());
+				else if (OBJECT_3D_ID_VALID(get_track_mini_horizon_id()))
+					draw_3d_horizon_object(get_track_mini_horizon_id());
+				end_rendering_system();
+			}
+
+			/* Pass 2: Track sectors, track objects, and translucent foliage/banners */
+			set_3d_fog_distances(main_3d_env, get_track_fog_start(), track_fog_end);
+			set_application_3d_environment_settings(render_info, 4);
+			begin_application_render_target(render_info, 0, 0, 0);
+			if (begin_rendering_system())
+			{
+				int count;
+
+				set_object_3d_unread_flag_b(0);
+				set_object_3d_track_speculars_enabled(0);
+				set_object_3d_unread_flag_j(0);
+				set_object_3d_unread_flag_a(0);
+				count = scan_track_sectors_into_3d_scene(player_index, render_info->sector_scan_radius, &center, cubemap_sectors, 256);
+				clear_sector_tyremarks();
+				draw_3d_scene(0);
+				if (count > 0)
+				{
+					scan_track_objects_into_3d_scene(player_index, cubemap_sectors, count, 1);
+					draw_3d_scene(0);
+				}
+				draw_3d_translucent_scene();
+				clear_3d_scene_nonzbuffered_objects();
+				end_rendering_system();
+			}
+		}
+
+		set_3d_environment_map_cube_face(player_index, 0);
+		render_info->vp = saved_vp;
+		render_info->width_view_angle = saved_width_angle;
+		render_info->height_view_angle = saved_height_angle;
+		render_info->distance_factor = saved_distance_factor;
+	}
+
+	set_3d_current_specular_texture(saved_texture);
+}
+
 // FUNCTION: 0x51ab40
 void draw_application_horizon_objects(void)
 {
@@ -216,6 +353,8 @@ void draw_application_horizon_objects(void)
 		{
 			APPLICATION_RENDER_SETTINGS *render_info = &application_render_setting_table[player_index][render_target];
 
+			if (render_target == RENDER_TARGET_ENVMAP)
+				continue;
 			if (render_info->valid && render_info->drawable)
 			{
 				set_current_3d_render_list(render_info->render_list);
@@ -343,6 +482,8 @@ void draw_application_track_sectors(void)
 		{
 			APPLICATION_RENDER_SETTINGS *render_info = &application_render_setting_table[player_index][render_target];
 
+			if (render_target == RENDER_TARGET_ENVMAP)
+				continue;
 			if (render_info->valid && render_info->drawable)
 			{
 				set_current_3d_flare_list(render_info->flare_list);
@@ -435,6 +576,8 @@ void draw_application_track_objects(void)
 		{
 			APPLICATION_RENDER_SETTINGS *render_info = &application_render_setting_table[player_index][render_target];
 
+			if (render_target == RENDER_TARGET_ENVMAP)
+				continue;
 			if (render_info->valid && render_info->drawable)
 			{
 				set_current_3d_render_list(render_info->render_list);
@@ -481,6 +624,8 @@ void draw_application_misc_3d_objects(void)
 			{
 				APPLICATION_RENDER_SETTINGS *render_info = &application_render_setting_table[player_index][render_target];
 
+				if (render_target == RENDER_TARGET_ENVMAP)
+					continue;
 				if (render_info->valid && render_info->drawable)
 				{
 					set_current_3d_render_list(render_info->render_list);
@@ -559,6 +704,8 @@ void draw_application_translucent_lists(void)
 		{
 			APPLICATION_RENDER_SETTINGS *render_info = &application_render_setting_table[player_index][render_target];
 
+			if (render_target == RENDER_TARGET_ENVMAP)
+				continue;
 			if (render_info->valid && render_info->drawable)
 			{
 				set_3d_current_specular_texture(get_3d_environment_map_texture(player_index));

@@ -386,8 +386,14 @@ int get_tyremark_outcode(TYREMARK *bounds, int *outcode)
 // FUNCTION: 0x46f870
 void insert_sector_tyremarks(TYREMARK *sector_segment)
 {
-	if (sector_segment)
-		tyremark_sector_list[track_sectors_added++] = sector_segment;
+	int i;
+
+	if (!sector_segment || track_sectors_added >= MAXIMUM_TYREMARK_SECTORS)
+		return;
+	for (i = 0; i < track_sectors_added; i++)
+		if (tyremark_sector_list[i] == sector_segment)
+			return;
+	tyremark_sector_list[track_sectors_added++] = sector_segment;
 }
 
 // FUNCTION: 0x46f890

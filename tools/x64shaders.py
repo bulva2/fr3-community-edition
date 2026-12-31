@@ -99,7 +99,10 @@ def translate(words):
             value = 'vec4(' + ', '.join([f'dot({a[0]}{part}, ({operand(p[2], i)}){part})' for i in range(rows)] + ['0.0'] * (4 - rows)) + ')'
         elif op == 66:
             n = p[0] & 0x7ff if major == 1 else p[2] & 0x7ff
-            value = f'texture(flat_textures[{n}], ' + (f'in_texture[{n}].xy)' if major == 1 else f'{a[0]}.xy)')
+            if major == 2 and n == 2:
+                value = f'((st.stages[2].w & 2u) != 0u ? texture(cube_textures[2], in_texture[7].xyz * mat3(st.view)) : texture(flat_textures[2], {a[0]}.xy))'
+            else:
+                value = f'texture(flat_textures[{n}], ' + (f'in_texture[{n}].xy)' if major == 1 else f'{a[0]}.xy)')
         elif op in SCALAR:
             value = f'vec4({SCALAR[op].format(*a)})'
         else:
@@ -111,7 +114,12 @@ def translate(words):
         elif target in ('oFog', 'oPts'):
             body.append(f'{target} = ({value}).{mask[0]};')
         else:
-            body.append(f'{target} = {value};' if len(mask) == 4 else f'{target}.{mask} = ({value}).{mask};')
+            stmt = f'{target} = {value};' if len(mask) == 4 else f'{target}.{mask} = ({value}).{mask};'
+            if not pixel and stmt == 'r6.z = (max((r6.zzzz), (-r6.zzzz))).z;':
+                body.append('oT7.xyz = r6.xyz;')
+            elif not pixel and stmt == 'r6.z = (max((r4.zzzz), (-r4.zzzz))).z;':
+                body.append('oT7.xyz = vec3(r6.x, r6.y, r4.z);')
+            body.append(stmt)
 
     temporaries = [f'vec4 r{i} = vec4(0.0);' for i in range(12)]
     if pixel:

@@ -11,6 +11,7 @@
 #include <rgb.h>
 #include <undxtc.h>
 #include <d3dinfo.h>
+#include <d3d9.h>
 #include <texture.h>
 #include <textuser.h>
 #include <math.h>
@@ -58,6 +59,8 @@ FILE *texture_usage_file = NULL;
 int texture_usage_verbose = 1;
 TEXTURE *current_object_3d_specular_texture = NULL;
 TEXTURE *envmap_texture[NUMBER_OF_ENVIRONMENT_TEXTURES];
+static struct D3D_TEXTURE *envmap_cube_surfaces[NUMBER_OF_ENVIRONMENT_TEXTURES][6];
+static int envmap_cube_callbacks_registered = 0;
 TEXTURE *mirror_texture[NUMBER_OF_MIRROR_TEXTURES];
 TEXTURE *shadow_texture[NUMBER_OF_SHADOW_TEXTURES];
 TEXTURE *shadow_render_texture;
@@ -536,10 +539,58 @@ TEXTURE *get_3d_current_specular_texture(void)
 	return current_object_3d_specular_texture;
 }
 
+static void acquire_3d_environment_map_cube_surfaces(void)
+{
+	int count;
+	int face;
+
+	for (count = 0; count < NUMBER_OF_ENVIRONMENT_TEXTURES; count++)
+	{
+		TEXTURE *tex = envmap_texture[count];
+
+		for (face = 0; face < 6; face++)
+			envmap_cube_surfaces[count][face] = NULL;
+		if (tex && tex->cube_map && tex->cube_texture)
+		{
+			envmap_cube_surfaces[count][0] = tex->surface;
+			for (face = 1; face < 6; face++)
+				tex->cube_texture->lpVtbl->GetCubeMapSurface(tex->cube_texture, face, 0, &envmap_cube_surfaces[count][face]);
+		}
+	}
+}
+
+static void release_3d_environment_map_cube_surfaces(void)
+{
+	int count;
+	int face;
+
+	for (count = 0; count < NUMBER_OF_ENVIRONMENT_TEXTURES; count++)
+	{
+		for (face = 1; face < 6; face++)
+		{
+			if (envmap_cube_surfaces[count][face])
+			{
+				release_d3d_surface((D3D_TEXTURE *)envmap_cube_surfaces[count][face]);
+				envmap_cube_surfaces[count][face] = NULL;
+			}
+		}
+		envmap_cube_surfaces[count][0] = NULL;
+	}
+}
+
+void set_3d_environment_map_cube_face(int player_index, int face)
+{
+	if (player_index < 0 || player_index >= NUMBER_OF_ENVIRONMENT_TEXTURES || face < 0 || face >= 6)
+		return;
+	if (envmap_texture[player_index] && envmap_cube_surfaces[player_index][face])
+		envmap_texture[player_index]->surface = envmap_cube_surfaces[player_index][face];
+}
+
 // FUNCTION: 0x442d50
 void initialise_3d_environment_map_textures(int number_of_textures, int width, int height)
 {
 	int count;
+	int size = width > height ? width : height;
 
 	for (count = 0; count < number_of_textures; count++)
 		envmap_texture[count] = NULL;
@@ -548,16 +599,22 @@ void initialise_3d_environment_map_textures(int number_of_textures, int width, i
 	{
 		for (count = 0; count < number_of_textures; count++)
 		{
-			envmap_texture[count] = create_render_target_screen(width, height, 7);
+			envmap_texture[count] = create_cube_render_target_screen(size, 7);
 			envmap_texture[count]->u_clamped = 1;
 			envmap_texture[count]->v_clamped = 1;
 			envmap_texture[count]->bilinear = 1;
 			envmap_texture[count]->mipmapped = 0;
 			envmap_texture[count]->unread_flag = 1;
 		}
+		acquire_3d_environment_map_cube_surfaces();
+		if (!envmap_cube_callbacks_registered)
+		{
+			add_device_functions(release_3d_environment_map_cube_surfaces, acquire_3d_environment_map_cube_surfaces);
+			envmap_cube_callbacks_registered = 1;
+		}
 	}
-	current_object_3d_envmap_width = width;
-	current_object_3d_envmap_height = height;
+	current_object_3d_envmap_width = size;
+	current_object_3d_envmap_height = size;
 }
 
 // FUNCTION: 0x442e10

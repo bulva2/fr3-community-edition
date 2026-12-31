@@ -442,7 +442,7 @@ typedef struct
 	void *GetAutoGenFilterType;
 	void *GenerateMipSubLevels;
 	void *GetLevelDesc;
-	void *GetCubeMapSurface;
+	long (__stdcall *GetCubeMapSurface)(D3D_CUBE_TEXTURE *texture, int face, int level, void **surface);
 	long (__stdcall *LockRect)(D3D_CUBE_TEXTURE *texture, int face, int level, D3DLOCKED_RECT *locked, void *rectangle, int flags);
 	long (__stdcall *UnlockRect)(D3D_CUBE_TEXTURE *texture, int face, int level);
 	void *AddDirtyRect;

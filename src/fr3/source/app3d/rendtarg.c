@@ -49,22 +49,22 @@ void initialise_application_sector_scan_table(void)
 
 	application_sector_scan_table[0][0][RENDER_TARGET_MAIN] = 6;
 	application_sector_scan_table[0][0][RENDER_TARGET_MIRROR] = 2;
-	application_sector_scan_table[0][0][RENDER_TARGET_ENVMAP] = 2;
+	application_sector_scan_table[0][0][RENDER_TARGET_ENVMAP] = 6;
 	application_sector_scan_table[0][1][RENDER_TARGET_MAIN] = 9;
 	application_sector_scan_table[0][1][RENDER_TARGET_MIRROR] = 3;
-	application_sector_scan_table[0][1][RENDER_TARGET_ENVMAP] = 3;
+	application_sector_scan_table[0][1][RENDER_TARGET_ENVMAP] = 8;
 	application_sector_scan_table[0][2][RENDER_TARGET_MAIN] = 12;
 	application_sector_scan_table[0][2][RENDER_TARGET_MIRROR] = 3;
-	application_sector_scan_table[0][2][RENDER_TARGET_ENVMAP] = 4;
+	application_sector_scan_table[0][2][RENDER_TARGET_ENVMAP] = 10;
 	application_sector_scan_table[1][0][RENDER_TARGET_MAIN] = 3;
 	application_sector_scan_table[1][0][RENDER_TARGET_MIRROR] = 2;
-	application_sector_scan_table[1][0][RENDER_TARGET_ENVMAP] = 1;
+	application_sector_scan_table[1][0][RENDER_TARGET_ENVMAP] = 4;
 	application_sector_scan_table[1][1][RENDER_TARGET_MAIN] = 6;
 	application_sector_scan_table[1][1][RENDER_TARGET_MIRROR] = 3;
-	application_sector_scan_table[1][1][RENDER_TARGET_ENVMAP] = 2;
+	application_sector_scan_table[1][1][RENDER_TARGET_ENVMAP] = 6;
 	application_sector_scan_table[1][2][RENDER_TARGET_MAIN] = 12;
 	application_sector_scan_table[1][2][RENDER_TARGET_MIRROR] = 3;
-	application_sector_scan_table[1][2][RENDER_TARGET_ENVMAP] = 3;
+	application_sector_scan_table[1][2][RENDER_TARGET_ENVMAP] = 8;
 }
 
 // FUNCTION: 0x5166f0
@@ -331,7 +331,7 @@ void update_environment_map_render_targets(void)
 
 			copy_matrix(&vp, &render_info->vp);
 			set_environment_map_render_target(player_index, RENDER_TARGET_ENVMAP, &vp, target_vp, 0.0f, 0.0f, (float)current_object_3d_envmap_width,
-				(float)current_object_3d_envmap_height, (float)RAD(100.0), (float)RAD(75.0), 0.25f);
+				(float)current_object_3d_envmap_height, (float)RAD(90.0), (float)RAD(90.0), 1.0f);
 		}
 	}
 }

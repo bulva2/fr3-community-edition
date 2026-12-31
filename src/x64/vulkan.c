@@ -140,6 +140,7 @@ typedef struct
 	long references;
 	TEXTURE *texture;
 	unsigned int level;
+	unsigned int layer;
 	VkImageView view;
 } SURFACE;
 
@@ -742,7 +743,7 @@ static const FORMAT *find_format(D3DFORMAT format)
 	return NULL;
 }
 
-static VkImageView create_view(TEXTURE *texture, VkImageViewType type, unsigned int level, unsigned int levels, int attachment)
+static VkImageView create_view(TEXTURE *texture, VkImageViewType type, unsigned int level, unsigned int levels, unsigned int layer, int attachment)
 {
 	VkImageViewCreateInfo info = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
 	VkImageView view;
@@ -755,6 +756,7 @@ static VkImageView create_view(TEXTURE *texture, VkImageViewType type, unsigned 
 	info.subresourceRange.aspectMask = aspect_of(texture->format);
 	info.subresourceRange.baseMipLevel = level;
 	info.subresourceRange.levelCount = levels;
+	info.subresourceRange.baseArrayLayer = layer;
 	info.subresourceRange.layerCount = type == VK_IMAGE_VIEW_TYPE_CUBE ? 6 : 1;
 	CHECK(vkCreateImageView(device, &info, NULL, &view));
 	return view;
@@ -809,7 +811,7 @@ static TEXTURE *create_texture(unsigned int width, unsigned int height, unsigned
 	texture->space = allocate_space(&image_blocks, needs.size, needs.alignment, needs.memoryTypeBits);
 	CHECK(vkBindImageMemory(device, texture->image, texture->space.block->memory, (VkDeviceSize)texture->space.page * PAGE));
 	if (!(usage & D3DUSAGE_DEPTHSTENCIL) && samples == 1)
-		texture->view = create_view(texture, layers == 6 ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D, 0, levels, 0);
+		texture->view = create_view(texture, layers == 6 ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D, 0, levels, 0, 0);
 	return texture;
 }
 
@@ -842,7 +844,7 @@ static void release_texture(TEXTURE *texture)
 	free(texture);
 }
 
-static SURFACE *create_surface(TEXTURE *texture, unsigned int level)
+static SURFACE *create_surface_layer(TEXTURE *texture, unsigned int layer, unsigned int level)
 {
 	SURFACE *surface = calloc(1, sizeof(SURFACE));
 
@@ -850,9 +852,15 @@ static SURFACE *create_surface(TEXTURE *texture, unsigned int level)
 	surface->references = 1;
 	surface->texture = texture;
 	surface->level = level;
+	surface->layer = layer;
 	if (texture->target)
-		surface->view = create_view(texture, VK_IMAGE_VIEW_TYPE_2D, level, 1, 1);
+		surface->view = create_view(texture, VK_IMAGE_VIEW_TYPE_2D, level, 1, layer, 1);
 	return surface;
+}
+
+static SURFACE *create_surface(TEXTURE *texture, unsigned int level)
+{
+	return create_surface_layer(texture, 0, level);
 }
 
 static void release_surface(SURFACE *surface)
@@ -947,6 +955,19 @@ static const IDirect3DTexture9Vtbl texture_vtbl =
 	.Release = texture_release, .PreLoad = texture_preload, .GetSurfaceLevel = texture_get_surface, .LockRect = texture_lock, .UnlockRect = texture_unlock
 };
 
+static HRESULT STDMETHODCALLTYPE cube_get_surface(IDirect3DCubeTexture9 *self, D3DCUBEMAP_FACES face, UINT level, IDirect3DSurface9 **surface)
+{
+	TEXTURE *texture = (TEXTURE *)self;
+
+	if (face >= texture->layers || level >= texture->levels)
+		return D3DERR_INVALIDCALL;
+	EnterCriticalSection(&lock);
+	texture->references++;
+	*surface = (IDirect3DSurface9 *)create_surface_layer(texture, face, level);
+	LeaveCriticalSection(&lock);
+	return D3D_OK;
+}
+
 static HRESULT STDMETHODCALLTYPE cube_lock(IDirect3DCubeTexture9 *self, D3DCUBEMAP_FACES face, UINT level, D3DLOCKED_RECT *locked, const RECT *rectangle, DWORD flags)
 {
 	return lock_level((TEXTURE *)self, face, level, locked, rectangle);
@@ -959,7 +980,7 @@ static HRESULT STDMETHODCALLTYPE cube_unlock(IDirect3DCubeTexture9 *self, D3DCUB
 
 static const IDirect3DCubeTexture9Vtbl cube_texture_vtbl =
 {
-	.Release = (void *)texture_release, .PreLoad = (void *)texture_preload, .LockRect = cube_lock, .UnlockRect = cube_unlock
+	.Release = (void *)texture_release, .PreLoad = (void *)texture_preload, .GetCubeMapSurface = cube_get_surface, .LockRect = cube_lock, .UnlockRect = cube_unlock
 };
 
 static ULONG STDMETHODCALLTYPE surface_release(IDirect3DSurface9 *self)
@@ -987,12 +1008,12 @@ static HRESULT STDMETHODCALLTYPE surface_get_desc(IDirect3DSurface9 *self, D3DSU
 
 static HRESULT STDMETHODCALLTYPE surface_lock(IDirect3DSurface9 *self, D3DLOCKED_RECT *locked, const RECT *rectangle, DWORD flags)
 {
-	return lock_level(((SURFACE *)self)->texture, 0, ((SURFACE *)self)->level, locked, rectangle);
+	return lock_level(((SURFACE *)self)->texture, ((SURFACE *)self)->layer, ((SURFACE *)self)->level, locked, rectangle);
 }
 
 static HRESULT STDMETHODCALLTYPE surface_unlock(IDirect3DSurface9 *self)
 {
-	return unlock_level(((SURFACE *)self)->texture, 0, ((SURFACE *)self)->level);
+	return unlock_level(((SURFACE *)self)->texture, ((SURFACE *)self)->layer, ((SURFACE *)self)->level);
 }
 
 static const IDirect3DSurface9Vtbl surface_vtbl =
