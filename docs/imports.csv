@@ -190,3 +190,4 @@ address,dll,name,ordinal
 ,KERNEL32.dll,HeapAlloc,
 ,KERNEL32.dll,HeapFree,
 ,KERNEL32.dll,GetProcessHeap,
+,KERNEL32.dll,ReleaseMutex,
