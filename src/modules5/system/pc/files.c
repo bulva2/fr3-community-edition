@@ -196,6 +196,7 @@ void *safe_mopen_function(MEMORY_POOL pool, const char *filename, MEMORY_FILE *m
 	{
 		z_stream stream;
 
+		memset(&stream, 0, sizeof(stream));
 		inflateInit(&stream);
 		total = 0;
 		uncompressed = 0;

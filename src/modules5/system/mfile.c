@@ -132,6 +132,7 @@ void *uncompress_preloaded_filedata(MEMORY_POOL pool, int *src, int srcSize, int
 
 	src++;
 	srcSize -= 4;
+	memset(&strm, 0, sizeof(strm));
 	inflateInit(&strm);
 	strm.next_out = dst;
 	strm.next_in = (unsigned char *)src;

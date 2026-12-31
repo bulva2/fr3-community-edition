@@ -62,7 +62,6 @@ The 32-bit version is called `fr3.exe`, like the original. Rename it first if yo
 
 ## Planned
 
-- Latest zlib
 - More options in the game
 
 ## Contributing
