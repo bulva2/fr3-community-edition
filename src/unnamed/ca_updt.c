@@ -14,6 +14,9 @@
 #include <camera.h>
 #include <matmath.h>
 #include <vecmath.h>
+#include <model.h>
+
+extern int camera_shake_enabled;
 
 #define DEG(angle) ((angle) * 57.29578f)
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
@@ -108,6 +111,45 @@ void update_camera_attitude(ENTITY *camera_en)
 		desired_position.y += shake->offset.y;
 		desired_position.z += shake->offset.z;
 		desired_position.w += shake->offset.w;
+	}
+	if (camera_shake_enabled)
+	{
+		CAMERA_ENTITY *cam = (CAMERA_ENTITY *)camera_en->data;
+
+		if (cam->group == 1 || cam->group == 2 || cam->group == 3)
+		{
+			ENTITY *director_en = fn_get_entity_parent[camera_en->type][LIST_TYPE_DIRECTOR_CAMERA](camera_en, LIST_TYPE_DIRECTOR_CAMERA);
+			ENTITY *subject_en = director_en ? fn_get_entity_first_child[director_en->type][LIST_TYPE_DIRECTOR_ACTIVE_SUBJECT](director_en, LIST_TYPE_DIRECTOR_ACTIVE_SUBJECT) : 0;
+
+			if (subject_en && subject_en->type == ENTITY_TYPE_CAR)
+			{
+				CAR_ENTITY *car_data = (CAR_ENTITY *)subject_en->data;
+				CAR_MODEL *car_model = car_data ? car_data->car_model : 0;
+
+				if (car_model && car_data->speed > 1.0f)
+				{
+					float terrain_amp = get_car_model_camera_shake_additional_height(car_model) * 0.35f;
+					float speed_t = CLAMP((car_data->speed - 35.0f) / 45.0f, 0.0f, 1.0f);
+					float total_amp = CLAMP(terrain_amp + speed_t * speed_t * 0.018f, 0.0f, 0.12f);
+
+					if (total_amp > 0.0005f)
+					{
+						VECTOR local_shake;
+						VECTOR world_shake;
+						float t = cam->current_time;
+
+						local_shake.x = (float)sin(t * 29.0f) * total_amp;
+						local_shake.y = (float)cos(t * 37.0f) * total_amp;
+						local_shake.z = 0.0f;
+						local_shake.w = 0.0f;
+						multiply_3d_matrix_vector(&world_shake, &cam->viewpoint, &local_shake);
+						desired_position.x += world_shake.x;
+						desired_position.y += world_shake.y;
+						desired_position.z += world_shake.z;
+					}
+				}
+			}
+		}
 	}
 	focus = get_updated_camera_focus_position(camera_en, desired_position);
 	calculate_camera_attitude(camera_en, &focus, &viewpoint);
