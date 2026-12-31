@@ -1401,11 +1401,12 @@ static VkPipeline create_pipeline(const PIPELINE_KEY *key)
 	input.pVertexAttributeDescriptions = key->layout->attributes;
 	assembly.topology = key->topology;
 	view.viewportCount = view.scissorCount = 1;
-	raster.depthClampEnable = key->clamp;
+	raster.depthClampEnable = key->clamp & 1;
 	raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
 	raster.depthBiasEnable = VK_TRUE;
 	raster.lineWidth = 1.0f;
 	samples.rasterizationSamples = key->samples;
+	samples.alphaToCoverageEnable = (key->clamp & 2) != 0;
 	blend.colorWriteMask = key->write_mask;		/* red, green, blue and alpha are the same bits in both */
 	if (key->blend)
 	{
@@ -1506,6 +1507,19 @@ static void set_colour(float *result, D3DCOLOR colour)
 	result[3] = (colour >> 24) / 255.0f;
 }
 
+static int use_alpha_to_coverage(void)
+{
+	const DWORD *r = render_states;
+	DWORD ref = r[D3DRS_ALPHAREF] & 255;
+
+	return target && target->texture->samples > 1 && layout && !(layout->flags & FLAG_TRANSFORMED)
+		&& !r[D3DRS_ALPHABLENDENABLE] && r[D3DRS_ALPHATESTENABLE]
+		&& r[D3DRS_ZENABLE] && r[D3DRS_ZWRITEENABLE]
+		&& !(r[D3DRS_COLORWRITEENABLE] & 8)
+		&& (r[D3DRS_ALPHAFUNC] == D3DCMP_GREATER || r[D3DRS_ALPHAFUNC] == D3DCMP_GREATEREQUAL)
+		&& ref >= 2 && ref < 254;
+}
+
 static void fill_state(void)
 {
 	const DWORD *r = render_states;
@@ -1530,7 +1544,10 @@ static void fill_state(void)
 		state.modes[0] |= FLAG_RANGE_FOG;
 	state.modes[1] = r[D3DRS_FOGVERTEXMODE];
 	state.modes[2] = r[D3DRS_FOGTABLEMODE];
-	state.modes[3] = r[D3DRS_ALPHATESTENABLE] && r[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS ? r[D3DRS_ALPHAFUNC] : 0;
+	if (use_alpha_to_coverage())
+		state.modes[3] = 8;
+	else
+		state.modes[3] = r[D3DRS_ALPHATESTENABLE] && r[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS ? r[D3DRS_ALPHAFUNC] : 0;
 	state.sources[0] = own ? r[D3DRS_DIFFUSEMATERIALSOURCE] : 0;
 	state.sources[1] = own ? r[D3DRS_AMBIENTMATERIALSOURCE] : 0;
 	state.sources[2] = own ? r[D3DRS_SPECULARMATERIALSOURCE] : 0;
@@ -1667,7 +1684,7 @@ static VkCommandBuffer prepare_draw(D3DPRIMITIVETYPE type, SLICE vertices, UINT 
 	key.pixel = pixel_shader ? pixel_shader->module : fixed_pixel;
 	key.layout = layout;
 	key.topology = classes[type];
-	key.clamp = transformed;
+	key.clamp = transformed | (use_alpha_to_coverage() << 1);
 	key.write_mask = r[D3DRS_COLORWRITEENABLE] & (has_alpha ? 15 : 7);
 	if (r[D3DRS_ALPHABLENDENABLE])
 	{
