@@ -24,8 +24,20 @@ void start_camera_sequence(ENTITY *director, int sequence_id, int return_camera_
 		}
 		else
 		{
+			int count = 0;
+			ENTITY *iter = fn_get_entity_first_child[director->type][LIST_TYPE_DIRECTOR_CAMERA](director, LIST_TYPE_DIRECTOR_CAMERA);
+
+			while (iter)
+			{
+				if (((CAMERA_ENTITY *)iter->data)->group == sequence_id)
+					count++;
+				iter = fn_get_entity_child_succ[iter->type][LIST_TYPE_DIRECTOR_CAMERA](iter, LIST_TYPE_DIRECTOR_CAMERA);
+			}
+
 			((DIRECTOR_ENTITY *)director->data)->camera_sequence_active = 1;
 			((DIRECTOR_ENTITY *)director->data)->camera_sequence_id = sequence_id;
+			((DIRECTOR_ENTITY *)director->data)->camera_sequence_index = 0;
+			((DIRECTOR_ENTITY *)director->data)->camera_sequence_length = count > 0 ? count : 1;
 			set_active_camera_for_director(director, camera_en, 1, 0);
 			((DIRECTOR_ENTITY *)director->data)->camera_sequence_loop = loop;
 			((DIRECTOR_ENTITY *)director->data)->return_subject = (int)return_camera_id;

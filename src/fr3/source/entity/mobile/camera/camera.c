@@ -100,7 +100,9 @@ int get_camera_entity_group(ENTITY *en)
 			name = get_3d_scene_camera_name(camera_data, get_misc_3d_generic_car_id());
 		if (name)
 		{
-			if (strcmp(name, "STARTA") && strcmp(name, "STARTB") && strcmp(name, "STARTC") && !strcmp(name, "FINISH_LINE"))
+			if (!strcmp(name, "STARTA") || !strcmp(name, "STARTB") || !strcmp(name, "STARTC"))
+				group = 7;
+			else if (!strcmp(name, "FINISH_LINE"))
 				group = 5;
 		}
 	}
