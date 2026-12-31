@@ -55,6 +55,7 @@ typedef struct
 	HRESULT (__stdcall *SetDefaultSyncSource)(IGraphBuilder *self);
 	HRESULT (__stdcall *Connect)(IGraphBuilder *self, IPin *output, IPin *input);
 	HRESULT (__stdcall *Render)(IGraphBuilder *self, IPin *output);
+	HRESULT (__stdcall *RenderFile)(IGraphBuilder *self, const wchar_t *file, const wchar_t *play_list);
 } IGraphBuilderVtbl;
 
 struct IGraphBuilder

@@ -420,7 +420,7 @@ static VkDeviceMemory allocate_memory(VkDeviceSize size, unsigned int allowed, V
 
 	info.allocationSize = size;
 	info.memoryTypeIndex = memory_type(allowed, flags);
-	if (flags == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT && !number_taken)		/* the game never sees these */
+	if (!number_taken)		/* the game never sees GPU memory or Vulkan's mapped staging buffers */
 	{
 		take_addresses(1 << 20);
 		CHECK(vkAllocateMemory(device, &info, NULL, &memory));
@@ -443,7 +443,14 @@ static VkBuffer create_buffer(VkDeviceSize size, VkDeviceMemory *memory, char **
 	vkGetBufferMemoryRequirements(device, buffer, &needs);
 	*memory = allocate_memory(needs.size, needs.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 	CHECK(vkBindBufferMemory(device, buffer, *memory, 0));
-	CHECK(vkMapMemory(device, *memory, 0, VK_WHOLE_SIZE, 0, (void **)data));
+	if (!number_taken)
+	{
+		take_addresses(1 << 20);
+		CHECK(vkMapMemory(device, *memory, 0, VK_WHOLE_SIZE, 0, (void **)data));
+		give_addresses_back();
+	}
+	else
+		CHECK(vkMapMemory(device, *memory, 0, VK_WHOLE_SIZE, 0, (void **)data));
 	return buffer;
 }
 
@@ -484,9 +491,9 @@ static SPACE allocate_space(BLOCK **list, VkDeviceSize size, VkDeviceSize alignm
 		}
 	}
 
-	block = calloc(1, sizeof(BLOCK));
+	block = (calloc)(1, sizeof(BLOCK));
 	block->pages = max(pages, BLOCK_SIZE / PAGE);
-	block->used = calloc(1, block->pages);
+	block->used = (calloc)(1, block->pages);
 	if (types)
 		block->memory = allocate_memory((VkDeviceSize)block->pages * PAGE, types, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 	else
@@ -507,7 +514,7 @@ static GARBAGE *add_garbage(void)
 	if (number_of_garbage == garbage_size)
 	{
 		garbage_size = garbage_size ? garbage_size * 2 : 256;
-		garbage = realloc(garbage, garbage_size * sizeof(GARBAGE));
+		garbage = (realloc)(garbage, garbage_size * sizeof(GARBAGE));
 	}
 	g = &garbage[number_of_garbage++];
 	memset(g, 0, sizeof(GARBAGE));
@@ -582,7 +589,7 @@ static SLICE frame_memory(VkDeviceSize size)
 
 	if (!chunk)
 	{
-		chunk = calloc(1, sizeof(CHUNK));
+		chunk = (calloc)(1, sizeof(CHUNK));
 		chunk->size = max(size, CHUNK_SIZE);
 		chunk->buffer = create_buffer(chunk->size, &chunk->memory, &chunk->data);
 		chunk->next = frame->chunks;

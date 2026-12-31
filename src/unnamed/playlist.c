@@ -122,6 +122,9 @@ int play_next_music_playlist_track(int groups)
 	int count = music_playlist.count;
 	int loop = 0;
 
+	if (count <= 0)
+		return 0;
+
 	do
 	{
 		int index = music_playlist.index;

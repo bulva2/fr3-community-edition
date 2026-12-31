@@ -47,14 +47,22 @@ IPin *wma_output_pin = 0;
 int wma_volume = 0;
 int wma_event_pending = 0;
 
+DWORD WINAPI WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds);
+BOOL WINAPI ReleaseMutex(HANDLE hMutex);
+
 wchar_t wma_wide_filename[256];
 char wma_filename[256];
 void (*wma_finished_callback_function)(void);
+static HANDLE wma_mutex = 0;
 
 // FUNCTION: 0x476d00
 void initialise_wma_system(void)
 {
+	if (!wma_mutex)
+		wma_mutex = CreateMutexA(0, FALSE, 0);
 	wma_finished_callback_function = 0;
+	if (wma_graph)
+		return;
 	if (CoCreateInstance(&CLSID_FilterGraph, 0, CLSCTX_INPROC_SERVER, &IID_IGraphBuilder, (void **)&wma_graph) < 0)
 	{
 		wma_graph = 0;
@@ -76,7 +84,11 @@ void initialise_wma_system(void)
 // FUNCTION: 0x476df0
 void deinitialise_wma_system(void)
 {
+	if (wma_mutex)
+		WaitForSingleObject(wma_mutex, INFINITE);
 	wma_finished_callback_function = 0;
+	if (wma_media_event)
+		wma_media_event->lpVtbl->SetNotifyWindow(wma_media_event, 0, 0, 0);
 	if (wma_media_control)
 		wma_media_control->lpVtbl->Stop(wma_media_control);
 	if (wma_graph)
@@ -89,6 +101,8 @@ void deinitialise_wma_system(void)
 	RELEASE(wma_file_source_filter);
 	RELEASE(wma_source_filter);
 	RELEASE(wma_graph);
+	if (wma_mutex)
+		ReleaseMutex(wma_mutex);
 }
 
 // FUNCTION: 0x476f00
@@ -163,24 +177,71 @@ void start_wma_file_thread(char *filename)
 // FUNCTION: 0x477070
 DWORD WINAPI play_wma_file_thread(LPVOID param)
 {
-	remove_all_filters_from_graph(wma_graph, 1);
-	build_wma_graph(wma_filename);
-	restart_wma_graph();
-	run_wma_graph();
-	put_wma_volume(wma_volume);
+	if (wma_mutex)
+		WaitForSingleObject(wma_mutex, INFINITE);
+	if (wma_graph && wma_media_control && wma_media_seeking && wma_basic_audio)
+	{
+		remove_all_filters_from_graph(wma_graph, 1);
+		if (build_wma_graph(wma_filename))
+		{
+			__int64 position = 0;
+
+			wma_media_seeking->lpVtbl->SetPositions(wma_media_seeking, &position, AM_SEEKING_AbsolutePositioning, 0,
+				AM_SEEKING_NoPositioning);
+			if (wma_media_control->lpVtbl->Run(wma_media_control) >= 0)
+				wma_basic_audio->lpVtbl->put_Volume(wma_basic_audio, wma_volume);
+		}
+	}
+	if (wma_mutex)
+		ReleaseMutex(wma_mutex);
 	return 0;
 }
 
 // FUNCTION: 0x4770b0
 int build_wma_graph(char *filename)
 {
-	wma_source_filter = create_wma_source_filter();
-	add_filter_to_graph(wma_graph, wma_source_filter);
-	wma_file_source_filter = get_file_source_filter(wma_source_filter);
-	load_wma_file(filename);
+	HRESULT result;
+
+	if (!wma_graph)
+		return 0;
+	RELEASE(wma_file_source_filter);
+	RELEASE(wma_source_filter);
+	char_to_wchar(wma_wide_filename, (unsigned char *)filename);
+	result = wma_graph->lpVtbl->RenderFile(wma_graph, wma_wide_filename, 0);
+	if (result >= 0)
+		return 1;
+	if (result == VFW_E_NO_AUDIO_HARDWARE)
+		return 0;
+	remove_all_filters_from_graph(wma_graph, 1);
+	if (CoCreateInstance(&CLSID_WMAsfReader, 0, CLSCTX_INPROC_SERVER, &IID_IBaseFilter, (void **)&wma_source_filter) < 0)
+		return 0;
+	if (wma_graph->lpVtbl->AddFilter(wma_graph, wma_source_filter, L"WMA Source Filter") < 0)
+	{
+		RELEASE(wma_source_filter);
+		return 0;
+	}
+	if (wma_source_filter->lpVtbl->QueryInterface(wma_source_filter, &IID_IFileSourceFilter, (void **)&wma_file_source_filter) < 0)
+	{
+		remove_all_filters_from_graph(wma_graph, 1);
+		RELEASE(wma_source_filter);
+		return 0;
+	}
+	if (wma_file_source_filter->lpVtbl->Load(wma_file_source_filter, wma_wide_filename, 0) < 0)
+	{
+		remove_all_filters_from_graph(wma_graph, 1);
+		RELEASE(wma_file_source_filter);
+		RELEASE(wma_source_filter);
+		return 0;
+	}
 	wma_output_pin = find_filter_output_pin(wma_source_filter);
-	render_graph(wma_graph, wma_output_pin);
-	return wma_graph != 0;
+	if (!wma_output_pin || wma_graph->lpVtbl->Render(wma_graph, wma_output_pin) < 0)
+	{
+		remove_all_filters_from_graph(wma_graph, 1);
+		RELEASE(wma_file_source_filter);
+		RELEASE(wma_source_filter);
+		return 0;
+	}
+	return 1;
 }
 
 // FUNCTION: 0x477120

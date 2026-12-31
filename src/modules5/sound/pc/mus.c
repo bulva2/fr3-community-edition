@@ -42,13 +42,34 @@ void deinitialise_music_system(void)
 	music_system_active = 0;
 }
 
-/* Only WMA: wma.c's reader and Linux's decoder take nothing else for sure, and a track that doesn't load ends the game. Some copies of the game
-   have every track as WAV too. */
-static int is_supported_music_extension(const char *filename)
+/* Priority of music extensions: higher wins when the same track stem exists in multiple formats
+   (some copies of the game ship every track as both .wav and .wma). */
+static int music_extension_priority(const char *filename)
 {
 	const char *dot = strrchr(filename, '.');
 
-	return dot && !stricmp(dot, ".wma");
+	if (!dot)
+		return 0;
+	if (!stricmp(dot, ".wma"))
+		return 3;
+	if (!stricmp(dot, ".mp3"))
+		return 2;
+#ifndef __linux__
+	if (!stricmp(dot, ".wav"))
+		return 1;
+#endif
+	return 0;
+}
+
+static void extract_music_stem(const char *filename, char *stem, size_t stem_size)
+{
+	const char *dot = strrchr(filename, '.');
+	size_t stem_len = dot ? (size_t)(dot - filename) : strlen(filename);
+
+	if (stem_len >= stem_size)
+		stem_len = stem_size - 1;
+	memcpy(stem, filename, stem_len);
+	stem[stem_len] = '\0';
 }
 
 // FUNCTION: 0x475680
@@ -69,7 +90,7 @@ SOUND_BANK load_music_bank_file(char *directory, char *name)
 	{
 		do
 		{
-			if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && is_supported_music_extension(fd.cFileName))
+			if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && music_extension_priority(fd.cFileName) > 0)
 				number_of_tracks++;
 		} while (FindNextFileA(h, &fd));
 		FindClose(h);
@@ -86,20 +107,38 @@ SOUND_BANK load_music_bank_file(char *directory, char *name)
 
 		do
 		{
-			if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && is_supported_music_extension(fd.cFileName) && added < number_of_tracks)
-			{
-				SOUND_MUSIC *track = add_music_to_bank(bank);
-				char stem[SOUND_NAME_LENGTH];
-				const char *dot = strrchr(fd.cFileName, '.');
-				size_t stem_len = dot ? (size_t)(dot - fd.cFileName) : strlen(fd.cFileName);
+			int prio = !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? music_extension_priority(fd.cFileName) : 0;
 
-				if (stem_len >= sizeof(stem))
-					stem_len = sizeof(stem) - 1;
-				memcpy(stem, fd.cFileName, stem_len);
-				stem[stem_len] = '\0';
-				safe_strcpy(track->name, sizeof(track->name), stem);
-				safe_sprintf(track->filename, sizeof(track->filename), "%s\\%s", directory, fd.cFileName);
-				added++;
+			if (prio > 0)
+			{
+				char stem[SOUND_NAME_LENGTH];
+				int count = 0;
+				SOUND_MUSIC *existing = get_bank_music(bank, &count);
+				int i;
+				int found = -1;
+
+				extract_music_stem(fd.cFileName, stem, sizeof(stem));
+				for (i = 0; i < count; i++)
+				{
+					if (!stricmp(existing[i].name, stem))
+					{
+						found = i;
+						break;
+					}
+				}
+				if (found >= 0)
+				{
+					if (prio > music_extension_priority(existing[found].filename))
+						safe_sprintf(existing[found].filename, sizeof(existing[found].filename), "%s\\%s", directory, fd.cFileName);
+				}
+				else if (added < number_of_tracks)
+				{
+					SOUND_MUSIC *track = add_music_to_bank(bank);
+
+					safe_strcpy(track->name, sizeof(track->name), stem);
+					safe_sprintf(track->filename, sizeof(track->filename), "%s\\%s", directory, fd.cFileName);
+					added++;
+				}
 			}
 		} while (FindNextFileA(h, &fd));
 		FindClose(h);

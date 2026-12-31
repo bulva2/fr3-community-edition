@@ -71,7 +71,7 @@ void *x64_low(void *pointer)
 {
 	if ((unsigned __int64)pointer > 0x7fffffff)
 	{
-		MessageBoxA(NULL, "The game has no memory left below 2 GB, where its data has to be. Lower resolution or anti-aliasing needs less.", "FR3", MB_ICONERROR);
+		MessageBoxA(NULL, "The game has no memory left below 2 GB, where its data has to be. Lower resolution or anti-aliasing needs less.", "FR3", MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
 		ExitProcess(1);
 	}
 	return pointer;
