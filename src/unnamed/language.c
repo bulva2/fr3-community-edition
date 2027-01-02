@@ -18,7 +18,7 @@ typedef struct
 	int language;
 	const char *code;
 	int name;
-	const wchar_t *display_name;
+	const wchar_t *display_name;		/* only letters that fonts\standard has: no Czech or Russian ones */
 	const wchar_t *change_text;
 	const char *font_directory;
 	const wchar_t *font_name;
@@ -72,7 +72,7 @@ static const KNOWN_LANGUAGE known_languages[] =
 		{L"OKNO", L"CEL\x00c1 OBRAZOVKA", L"BEZ OKRAJ\x016e"},
 		{L"ST\x00cdNY", L"ODRAZY", L"HLOUBKA OSTROSTI", L"CHV\x011aN\x00cd VZDUCHU", L"Z\x00c1\x0158" L"E", L"DETAILY SILNICE", L"STROMY"},
 		{L"P\x016eVODN\x00cd", L"VYLEP\x0160" L"EN\x00c9"}},
-	{8, "ru", 0x8a, L"\x0420\x0423\x0421\x0421\x041a\x0418\x0419", L"\x0421\x041c\x0415\x041d\x0418\x0422\x042c \x042f\x0417\x042b\x041a", "russia", L"ARIAL",
+	{8, "ru", 0x8a, L"RUSSIAN", L"\x0421\x041c\x0415\x041d\x0418\x0422\x042c \x042f\x0417\x042b\x041a", "russia", L"ARIAL",
 		L"\x041b\x0418\x041c\x0418\x0422 FPS", L"\x0421\x0413\x041b\x0410\x0416\x0418\x0412\x0410\x041d\x0418\x0415", L"\x0424\x0418\x041b\x042c\x0422\x0420 \x0422\x0415\x041a\x0421\x0422\x0423\x0420",
 		{L"\x041e\x041a\x041d\x041e", L"\x041f\x041e\x041b\x041d\x042b\x0419 \x042d\x041a\x0420\x0410\x041d", L"\x0411\x0415\x0417 \x0420\x0410\x041c\x041a\x0418"},
 		{L"\x0422\x0415\x041d\x0418", L"\x041e\x0422\x0420\x0410\x0416\x0415\x041d\x0418\x042f", L"\x0413\x041b\x0423\x0411\x0418\x041d\x0410 \x0420\x0415\x0417\x041a\x041e\x0421\x0422\x0418", L"\x041c\x0410\x0420\x0415\x0412\x041e", L"\x0421\x0412\x0415\x0427\x0415\x041d\x0418\x0415", L"\x0414\x0415\x0422\x0410\x041b\x0418 \x0414\x041e\x0420\x041e\x0413\x0418", L"\x0414\x0415\x0420\x0415\x0412\x042c\x042f"},
@@ -159,9 +159,9 @@ static void add_scanned_language(const char *code, const char *filename, int *ne
 
 		dst->detail_texts[0] = (wchar_t *)known->detail_texts[0];
 		dst->detail_texts[1] = (wchar_t *)known->detail_texts[1];
-		for (i = 0; i < 31 && code[i]; i++)
-			dst->display_name[i] = (wchar_t)toupper((unsigned char)code[i]);
-		dst->display_name[i] = 0;
+
+		for (i = 0; known->display_name[i]; i++)
+			dst->display_name[i] = known->display_name[i];
 	}
 	else
 	{
