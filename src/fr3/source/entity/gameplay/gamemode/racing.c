@@ -38,6 +38,8 @@ typedef struct
 	int number_of_players;
 	int number_of_cars;
 	float new_boosts_time[MAXIMUM_PLAYERS];
+	float boost_remaining[MAXIMUM_PLAYERS];
+	int boost_holding[MAXIMUM_PLAYERS];
 	ENTITY *winner;
 	ENTITY *player_entity[MAXIMUM_PLAYERS];
 } RACING_DATA;
@@ -47,6 +49,8 @@ extern float rigid_body_delta_time;							/* the physics time step */
 void racing_per_lap(ENTITY *sender);
 void racing_end_race(void);
 void racing_start_boost(ENTITY *car_en);
+void racing_use_boost(ENTITY *car_en);
+void racing_stop_boost(ENTITY *car_en);
 void racing_update_boost(ENTITY *car_en);
 void racing_generate_results(void);
 void racing_overlay(ENTITY *car_en, int player);
@@ -70,7 +74,11 @@ void initialise_racing(int boost)
 
 	if (boost)
 	{
+		for (loop = 0; loop < MAXIMUM_PLAYERS; loop++)
+			racing_data.boost_remaining[loop] = NUMBER_OF_BOOSTS * BOOST_TIME;
 		set_boost_start_function(racing_start_boost);
+		set_boost_use_function(racing_use_boost);
+		set_boost_stop_function(racing_stop_boost);
 		gameplay_set_cars_number_of_boosts(NUMBER_OF_BOOSTS);
 	}
 	set_gameplay_per_lap_function_ptr(racing_per_lap);
@@ -83,6 +91,8 @@ void deinitialise_racing_gameplay(void)
 {
 	set_all_gameplay_function_ptrs_to_null();
 	set_boost_start_function(NULL);
+	set_boost_use_function(NULL);
+	set_boost_stop_function(NULL);
 }
 
 // FUNCTION: 0x4f3f50
@@ -99,6 +109,7 @@ void racing_per_lap(ENTITY *sender)
 		{
 			racing_data.new_boosts[player_index] = 1;
 			racing_data.new_boosts_time[player_index] = 0.0f;
+			racing_data.boost_remaining[player_index] = NUMBER_OF_BOOSTS * BOOST_TIME;
 			play_application_ingame_2d_sound_effect(13);
 		}
 		((CAR_ENTITY *)sender->data)->number_of_boosts = NUMBER_OF_BOOSTS;
@@ -149,24 +160,85 @@ void racing_end_race(void)
 	deinitialise_racing_gameplay();
 }
 
+static int racing_get_player_index(ENTITY *car_en)
+{
+	ENTITY *driver = fn_get_entity_parent[car_en->type][LIST_TYPE_CAR](car_en, LIST_TYPE_CAR);
+
+	if (!driver)
+		return -1;
+	return ((DRIVER_ENTITY *)driver->data)->player_index;
+}
+
 // FUNCTION: 0x4f40f0
 void racing_start_boost(ENTITY *car_en)
 {
-	int number_of_boosts = ((CAR_ENTITY *)car_en->data)->number_of_boosts;
-	float boost_time = ((CAR_ENTITY *)car_en->data)->boost_time;
+	int player = racing_get_player_index(car_en);
+	CAR_ENTITY *raw = (CAR_ENTITY *)car_en->data;
 
-	if (number_of_boosts && boost_time == 0.0f && get_gameflow_race_state() == 3)
+	if (player < 0 || player >= MAXIMUM_PLAYERS)
+		return;
+	if (get_gameflow_race_state() != 3)
 	{
-		((CAR_ENTITY *)car_en->data)->number_of_boosts = --number_of_boosts;
-		((CAR_ENTITY *)car_en->data)->boost_time = BOOST_TIME;
-		((CAR_ENTITY *)car_en->data)->update_function = racing_update_boost;
-		play_application_ingame_2d_sound_effect(4);
+		raw->boost_time = 0.0f;
+		return;
 	}
-	else if (!number_of_boosts && boost_time == 0.0f)
+	if (racing_data.boost_remaining[player] > 0.0f)
 	{
-		play_application_ingame_speech(1, 0);
-		play_application_ingame_2d_sound_effect(3);
+		if (!racing_data.boost_holding[player])
+		{
+			racing_data.boost_holding[player] = 1;
+			play_application_ingame_2d_sound_effect(4);
+		}
+		raw->boost_time = racing_data.boost_remaining[player];
+		raw->update_function = racing_update_boost;
 	}
+	else
+	{
+		if (!racing_data.boost_holding[player])
+		{
+			racing_data.boost_holding[player] = 1;
+			play_application_ingame_speech(1, 0);
+			play_application_ingame_2d_sound_effect(3);
+		}
+		raw->boost_time = 0.0f;
+	}
+}
+
+void racing_use_boost(ENTITY *car_en)
+{
+	int player = racing_get_player_index(car_en);
+	CAR_ENTITY *raw = (CAR_ENTITY *)car_en->data;
+
+	if (player < 0 || player >= MAXIMUM_PLAYERS)
+		return;
+	if (get_gameflow_race_state() != 3)
+	{
+		raw->boost_time = 0.0f;
+		return;
+	}
+	if (racing_data.boost_remaining[player] > 0.0f)
+	{
+		if (!racing_data.boost_holding[player])
+		{
+			racing_data.boost_holding[player] = 1;
+			play_application_ingame_2d_sound_effect(4);
+		}
+		racing_data.boost_remaining[player] = MAX(racing_data.boost_remaining[player] - rigid_body_delta_time, 0.0f);
+		raw->number_of_boosts = racing_data.boost_remaining[player] > BOOST_TIME ? 1 : 0;
+		raw->boost_time = racing_data.boost_remaining[player];
+		raw->update_function = racing_update_boost;
+	}
+	else
+		raw->boost_time = 0.0f;
+}
+
+void racing_stop_boost(ENTITY *car_en)
+{
+	int player = racing_get_player_index(car_en);
+
+	if (player >= 0 && player < MAXIMUM_PLAYERS)
+		racing_data.boost_holding[player] = 0;
+	((CAR_ENTITY *)car_en->data)->boost_time = 0.0f;
 }
 
 // FUNCTION: 0x4f4190
@@ -184,7 +256,7 @@ void racing_update_boost(ENTITY *car_en)
 	car = raw;
 	boost_time = raw->boost_time;
 	model = raw->car_model;
-	if (boost_time != 0.0f)
+	if (boost_time > 0.0f && get_gameflow_race_state() == 3)
 	{
 		position = &raw->viewpoint.position;
 		velocity = &raw->velocity;
@@ -200,8 +272,6 @@ void racing_update_boost(ENTITY *car_en)
 				raw->boost_sound = update_any_sound(sound, position, velocity, 1.0f);
 		}
 		model->nitro = BOOST_POWER;
-		boost_time -= rigid_body_delta_time;
-		((CAR_ENTITY *)car_en->data)->boost_time = MAX(boost_time, 0.0f);
 	}
 	else
 	{
@@ -273,8 +343,23 @@ void racing_overlay(ENTITY *car_en, int player)
 			}
 			else
 			{
-				boost_time = ((CAR_ENTITY *)car_en->data)->boost_time;
-				number_of_boosts = ((CAR_ENTITY *)car_en->data)->number_of_boosts;
+				float rem = racing_data.boost_remaining[player];
+
+				if (rem >= NUMBER_OF_BOOSTS * BOOST_TIME)
+				{
+					number_of_boosts = NUMBER_OF_BOOSTS;
+					boost_time = BOOST_TIME;
+				}
+				else if (rem > BOOST_TIME)
+				{
+					number_of_boosts = 1;
+					boost_time = rem - BOOST_TIME;
+				}
+				else
+				{
+					number_of_boosts = 0;
+					boost_time = rem;
+				}
 				hud_draw_boosts(boost_time, BOOST_TIME, number_of_boosts, 0);
 			}
 		}
